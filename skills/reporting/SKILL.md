@@ -27,6 +27,8 @@ triaged `findings.org` that `@assess` produced.
 - Never put a raw log line, payload, record identifier or data value in a report BECAUSE the audience is wider than the people cleared to see production data; cite `path:line` and totals only.
 - Always carry only `ACCEPTED` and `EDITED` findings into an assessment BECAUSE the team already triaged the rest; `REJECTED` and `NEW` stay out, and `NEW` means triage is unfinished, so stop.
 - Always re-run the PHI scan after any edit to `report.md` made after a passed scan BECAUSE the scan only vouches for the exact text it read; an edit at the final gate sends the report back to Step 5.
+- Always write report prose as plain sentences with one thought each, in the spirit of ASD-STE100, and never use metaphors BECAUSE the readers include people outside the team, and a sentence they must re-read is a decision they postpone. Tables, `path:line` citations and the Header bullets stay terse.
+- Always prefer the plain word to the technical term, and define a technical term at its first use when no plain word exists BECAUSE an assessment cannot avoid technical terms, but an undefined one excludes the PO.
 - Always write `report.md` as Markdown BECAUSE the report is posted to Confluence as converted Markdown, so it is exempt from the Org rule.
 - Always resolve the Confluence parent by numeric id BECAUSE a title lookup can pick the wrong page of the same name.
 - Never create a second page for a run that already has one without asking BECAUSE two pages split the comments the team and PO leave; offer to update the first instead.
@@ -192,6 +194,8 @@ Replace every placeholder with content from Step 2; never leave an angle-bracket
 
 ## Step 4: Preview
 
+Before the preview, reread each prose paragraph of `report.md`. Split any sentence that holds two thoughts, replace any metaphor with the literal statement, and define any technical term at its first use.
+
 Show the user the full `report.md` (or, if longer than about 15 lines, its path and the section headings with each section's first line) and ask: "Does the report read right? Say what to change, or `scan` to continue." Edit until they say `scan`.
 
 ## Step 5: PHI Scan
@@ -271,4 +275,5 @@ A good report should:
 - Put the answer first: a reader who stops after the first screen still knows the decision needed
 - Cite `path:line` for every claim about code, and contain no raw data from logs, payloads or records
 - Say what it did not cover, with the reason
+- Read clearly to someone outside the team: one thought per sentence, no metaphors, every technical term defined
 - Publish nothing without the preview, a clean scan and the user's explicit confirmation
