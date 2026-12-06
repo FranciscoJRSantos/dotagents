@@ -179,7 +179,10 @@ everything below the header — and creates the file with empty `* Decisions` an
 `* Blockers` sections when it is missing:
 
 ```bash
-STATE=.agents/STATE.org
+# Through the link a worktree shares: STATE.org is repo-wide, so with two active
+# worktrees the last writer sets the position.
+STATE=$(readlink -f .agents/STATE.org)
+[ -n "$STATE" ] && [ -d "$(dirname "$STATE")" ] || { echo "STATE.org not resolvable: run artifact-dir from the project root" >&2; exit 1; }
 POSITION=<position — include handoff file path and next session focus>
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 CREATED=$(grep -m1 '^#+CREATED:' "$STATE" 2>/dev/null | cut -d' ' -f2)

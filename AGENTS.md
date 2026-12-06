@@ -85,7 +85,10 @@ values are recognized; quoted strings and YAML 1.1 variants (`yes`, `on`) are no
 `.agents/STATE.org` carries cross-session context (branch, position, decisions,
 blockers). Work-scoped handoffs live in `<slug>/handoffs/`; standalone handoffs
 (when no work folder is active) go to `.agents/handoffs/`. `.agents/` is
-disposable and self-ignoring; only `.agents/conventions.md` is tracked.
+disposable and self-ignoring; only `.agents/conventions.md` is tracked. In a linked
+git worktree, `artifact-dir` symlinks the main checkout's untracked `.agents/`
+entries into the worktree, so every worktree shares one set of artifacts and one
+`STATE.org`.
 
 ## Review Rules Override
 

@@ -14,14 +14,46 @@
 # stderr:          LEGACY LAYOUT warning when flat legacy files exist (read-only)
 set -euo pipefail
 
+# A linked worktree has no copy of the main checkout's untracked .agents/ state
+# (it ignores itself), so link it in: every skill resolves through this script and
+# then keeps using relative .agents/ paths. Entries the worktree already has
+# (tracked files, or its own state) are left alone.
+share_worktree_state() {
+  local gitdir common top main_agents entry name
+  gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  [ "$gitdir" != "$common" ] && [ "$(basename "$common")" = .git ] || return 0
+  top=$(git rev-parse --show-toplevel)
+  main_agents="$(dirname "$common")/.agents"
+  [ -d "$main_agents" ] || return 0
+  # The links can sit outside .agents/.gitignore (or the repo may track none), so
+  # hide .agents/ through the exclude file every worktree shares. Tracked files
+  # under it are unaffected.
+  mkdir -p "$common/info"
+  grep -qxE '/?\.agents/?' "$common/info/exclude" 2>/dev/null || echo '/.agents' >> "$common/info/exclude"
+  if [ -L "$top/.agents" ]; then
+    # A dangling link means the main checkout moved: point it at the current one.
+    [ -e "$top/.agents" ] || ln -sfn "$main_agents" "$top/.agents"
+  elif [ ! -e "$top/.agents" ]; then
+    ln -s "$main_agents" "$top/.agents"
+  else
+    for entry in "$main_agents"/* "$main_agents"/.[!.]*; do
+      [ -e "$entry" ] || continue
+      name=$(basename "$entry")
+      [ -e "$top/.agents/$name" ] || [ -L "$top/.agents/$name" ] || ln -s "$entry" "$top/.agents/$name"
+    done
+  fi
+}
+share_worktree_state
+
 A=.agents/artifacts
 R=.agents/archive
 SLUG="${1:-}"
 
 legacy=false
 if [ -f .agents/STATE.md ] ||
-   [ -n "$(find "$A" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | head -1)" ] ||
-   [ -n "$(find .agents/handoffs -mindepth 1 -maxdepth 1 -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+   [ -n "$(find -H "$A" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | head -1)" ] ||
+   [ -n "$(find -H .agents/handoffs -mindepth 1 -maxdepth 1 -type f -name '*.md' 2>/dev/null | head -1)" ]; then
   legacy=true
 fi
 if [ "$legacy" = true ]; then
@@ -71,6 +103,6 @@ if [ -n "$TICKET" ]; then
 fi
 
 # 3. the only active folder
-one_or_ambiguous "$(find "$A" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || true)"
+one_or_ambiguous "$(find -H "$A" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || true)"
 echo "NONE"
 exit 1

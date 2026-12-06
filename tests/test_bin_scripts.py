@@ -430,6 +430,139 @@ def test_artifact_dir_new_layout_global_handoff_is_not_legacy(tmp_path):
     assert result.stderr == ""
 
 
+# ── artifact-dir in a linked git worktree ──────────────────────────────
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def repo_with_worktree(tmp_path, track_conventions, track_gitignore=True):
+    main = git_repo(tmp_path / "main")
+    (main / "README").write_text("x")
+    if track_conventions:
+        (main / ".agents").mkdir()
+        if track_gitignore:
+            (main / ".agents/.gitignore").write_text(
+                "*\n!.gitignore\n!conventions.md\n"
+            )
+        (main / ".agents/conventions.md").write_text("rules\n")
+    git(main, "add", "-A")
+    git(main, "commit", "-qm", "init")
+    work(main, "feat")
+    (main / ".agents/STATE.org").write_text("#+TITLE: State\n")
+    wt = tmp_path / "wt"
+    git(main, "worktree", "add", "-q", "--detach", str(wt))
+    return main, wt
+
+
+@pytest.mark.parametrize("track_conventions", [True, False])
+def test_artifact_dir_in_worktree_shares_main_checkout_state(
+    tmp_path, track_conventions
+):
+    main, wt = repo_with_worktree(tmp_path, track_conventions)
+    result = run("artifact-dir", cwd=wt)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "ARTIFACT_DIR=.agents/artifacts/feat\n"
+    assert (wt / ".agents/STATE.org").read_text() == "#+TITLE: State\n"
+    (wt / ".agents/artifacts/feat/board.org").write_text("b")
+    assert (main / ".agents/artifacts/feat/board.org").read_text() == "b"
+    assert git(wt, "status", "--porcelain") == ""
+
+
+def test_artifact_dir_in_worktree_stays_clean_without_a_tracked_gitignore(tmp_path):
+    main, wt = repo_with_worktree(
+        tmp_path, track_conventions=True, track_gitignore=False
+    )
+    git(main, "status", "--porcelain")  # main shows its untracked state; not under test
+    result = run("artifact-dir", cwd=wt)
+    assert result.returncode == 0
+    assert git(wt, "status", "--porcelain") == ""
+
+
+def test_artifact_dir_in_worktree_repairs_a_dangling_link(tmp_path):
+    main, wt = repo_with_worktree(tmp_path, track_conventions=False)
+    (wt / ".agents").symlink_to(tmp_path / "moved-away")
+    result = run("artifact-dir", cwd=wt)
+    assert result.stdout == "ARTIFACT_DIR=.agents/artifacts/feat\n"
+    assert (wt / ".agents").resolve() == (main / ".agents").resolve()
+
+
+def test_artifact_dir_in_worktree_links_entries_created_later(tmp_path):
+    main, wt = repo_with_worktree(tmp_path, track_conventions=True)
+    run("artifact-dir", cwd=wt)
+    (main / ".agents/handoffs").mkdir()
+    run("artifact-dir", cwd=wt)
+    assert (wt / ".agents/handoffs").resolve() == (main / ".agents/handoffs").resolve()
+
+
+def test_artifact_dir_in_worktree_keeps_its_own_entries(tmp_path):
+    main, wt = repo_with_worktree(tmp_path, track_conventions=True)
+    (wt / ".agents/STATE.org").write_text("worktree state\n")
+    result = run("artifact-dir", cwd=wt)
+    assert (wt / ".agents/STATE.org").read_text() == "worktree state\n"
+    assert not (wt / ".agents/STATE.org").is_symlink()
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("track_conventions", [True, False])
+@pytest.mark.parametrize("force", [False, True])
+def test_removing_the_worktree_keeps_main_checkout_state(
+    tmp_path, track_conventions, force
+):
+    main, wt = repo_with_worktree(tmp_path, track_conventions)
+    run("artifact-dir", cwd=wt)
+    git(main, "worktree", "remove", *(["--force"] if force else []), str(wt))
+    assert (main / ".agents/artifacts/feat/decisions.org").exists()
+    assert (main / ".agents/STATE.org").exists()
+
+
+def state_block(skill):
+    """The STATE.org update block from a skill, from `STATE=` to its org-check."""
+    text = (ROOT / "skills" / skill / "SKILL.md").read_text()
+    match = re.search(
+        r"^STATE=.*?^~/.agents/bin/org-check \"\$STATE\"$", text, re.S | re.M
+    )
+    assert match, skill
+    return match.group(0).replace("~/.agents/bin/org-check", str(BIN / "org-check"))
+
+
+@pytest.mark.parametrize("skill", ["build", "handoff"])
+def test_state_update_block_fails_cleanly_without_agents_dir(tmp_path, skill):
+    script = re.sub(r"^POSITION=.*$", "POSITION=x", state_block(skill), flags=re.M)
+    (tmp_path / ".tmp").write_text("keep")
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert (tmp_path / ".tmp").read_text() == "keep"
+
+
+@pytest.mark.parametrize("track_conventions", [True, False])
+@pytest.mark.parametrize("skill", ["build", "handoff"])
+def test_state_update_block_writes_through_the_worktree_link(
+    tmp_path, skill, track_conventions
+):
+    main, wt = repo_with_worktree(tmp_path, track_conventions)
+    run("artifact-dir", cwd=wt)
+    script = re.sub(r"^POSITION=.*$", "POSITION=moved", state_block(skill), flags=re.M)
+    subprocess.run(["bash", "-c", script], cwd=wt, check=True, capture_output=True)
+    linked = wt / ".agents" if not track_conventions else wt / ".agents/STATE.org"
+    assert linked.is_symlink()
+    assert "#+POSITION: moved" in (main / ".agents/STATE.org").read_text()
+
+
+def test_artifact_dir_in_main_checkout_creates_no_links(tmp_path):
+    main, _ = repo_with_worktree(tmp_path, track_conventions=True)
+    run("artifact-dir", cwd=main)
+    assert not any(p.is_symlink() for p in (main / ".agents").iterdir())
+
+
 def test_scripts_are_executable():
     for name in ["artifact-dir", "md2org", "org-check", "slug"]:
         assert shutil.which(name, path=str(BIN)), name
