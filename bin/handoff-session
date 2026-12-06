@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""handoff-session — open the next OpenCode session on a handoff.
+
+Usage: handoff-session <handoff file> <focus...>
+
+Inside OpenCode ($OPENCODE_SESSION_ID set and found in the session DB), starts a
+new session in the background with the current session's agent and model. Its
+first turn reads the handoff, summarises it and waits for the user's go, so it
+changes nothing on its own. Anywhere else, prints the line to paste into a new
+session. Prints NEXT_SESSION: <title> or MANUAL: <prompt>; always exits 0 once the
+handoff exists, because the handoff itself is already written; a missing handoff exits 1.
+
+Env overrides (tests): OPENCODE_DB, OPENCODE_BIN.
+"""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+
+def current_session(session_id):
+    db = Path(os.environ.get("OPENCODE_DB", Path.home() / ".local/share/opencode/opencode.db"))
+    if not session_id or not db.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        row = con.execute("select agent, model from session_v2 where id = ?", (session_id,)).fetchone()
+    except sqlite3.Error:
+        return None
+    if not row or not row[0] or not row[1]:
+        return None
+    try:
+        model = json.loads(row[1])
+        ref = f"{model['providerID']}/{model['id']}"
+    except (ValueError, KeyError, TypeError):
+        return None
+    return row[0], ref + (f"#{model['variant']}" if model.get("variant") else "")
+
+
+def repo_root():
+    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return Path(out.stdout.strip()) if out.returncode == 0 else Path.cwd()
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    handoff = Path(argv[0]).resolve()
+    if not handoff.is_file():
+        sys.exit(f"handoff-session: no such handoff: {argv[0]}")
+    focus = " ".join(argv[1:]).strip()
+    root = repo_root().resolve()
+    # The work folder's slug names the session; a standalone handoff uses the repo name.
+    # Matched on path segments, since in a worktree the handoff resolves into the main checkout.
+    parts = handoff.parts
+    slugs = [parts[i + 2] for i in range(len(parts) - 3) if parts[i : i + 2] == (".agents", "artifacts")]
+    label = slugs[-1] if slugs else root.name
+    title = f"{label}: {focus}"[:80]
+    prompt = (
+        f"Read {handoff}. Summarise where we are and the next step in a few lines, "
+        "then wait for my go before changing anything."
+    )
+    session = current_session(os.environ.get("OPENCODE_SESSION_ID"))
+    if session is None:
+        print(f"MANUAL: start a new session and paste: {prompt}")
+        return
+    agent, model = session
+    log = handoff.with_name(handoff.name + ".session.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with log.open("w") as out:
+            subprocess.Popen(
+                [os.environ.get("OPENCODE_BIN", "opencode"), "run", "--agent", agent, "--model", model,
+                 "--title", title, prompt],
+                cwd=root,
+                # opencode run takes its directory from $PWD, not the process cwd
+                # and must not inherit this session's ID: the point is a fresh session
+                env={**{k: v for k, v in os.environ.items() if k != "OPENCODE_SESSION_ID"}, "PWD": str(root)},
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+    except OSError:
+        # opencode not installed or not on PATH: the handoff is written, so hand it over by hand.
+        log.unlink(missing_ok=True)
+        print(f"MANUAL: start a new session and paste: {prompt}")
+        return
+    print(f"NEXT_SESSION: {title} (starting in the background; open it in OpenCode, log: {log})")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

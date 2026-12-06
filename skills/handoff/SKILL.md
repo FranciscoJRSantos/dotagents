@@ -4,8 +4,8 @@ description: >
   Compact the current conversation into a handoff document so a fresh agent
   (in Claude Code or OpenCode) can continue the work. When a work folder is
   active, writes to <slug>/handoffs/<timestamp>.org; otherwise falls back to
-  .agents/handoffs/<timestamp>.org. After you confirm, syncs .agents/STATE.org
-  for the next session. Use when the user says "handoff", "write a handoff",
+  .agents/handoffs/<timestamp>.org, syncs .agents/STATE.org, and in OpenCode
+  opens the next session on the handoff. Use when the user says "handoff", "write a handoff",
   "prepare a handoff for the next session", or is ending a session mid-work.
   Entry point: @handoff [what the next session will focus on]
 argument-hint: "What will the next session be used for?"
@@ -30,8 +30,11 @@ can continue the work without re-reading this session.
   empty on some machines, and a root-level file breaks `make lint-*` and `git status`.
 - Always update `.agents/STATE.org` (position, current_branch, decisions, blockers)
   BECAUSE that is what `@arch` reads to bootstrap the next session.
-- Always show the handoff and confirm before writing STATE.org BECAUSE STATE.org is
-  the shared resume point and a wrong position sends the next session off course.
+- Sync STATE.org without asking BECAUSE the user approved it every time (12 "Yes
+  update the state" replies since September); the summary line still names the new
+  position, so a wrong one is visible and easy to fix.
+- Open the next session with `handoff-session` and never pass `--auto` to it BECAUSE
+  its first turn must only read and summarise; the user starts the work with "go".
 - Never duplicate content already in artifacts (.agents/artifacts/*), specs, plans,
   ADRs, commits, or diffs — reference them by relative path or URL instead BECAUSE
   duplicating causes the two copies to drift.
@@ -165,14 +168,9 @@ echo "$HANDOFF_ORG"
 per Markdown leftover and keeps both files: fix the lines in `$HANDOFF_MD` and run it
 again.
 
-## Step 4: Confirm
+## Step 4: Sync STATE.org
 
-Show the handoff path and a 3-line summary, then ask the user to confirm before
-writing STATE.org.
-
-## Step 5: Sync STATE.org (after confirmation)
-
-Only after the user confirms, update `.agents/STATE.org` (creating it if absent)
+Update `.agents/STATE.org` (creating it if absent)
 with the new position, branch, and any decisions/blockers surfaced during the
 session. The block rewrites the keyword header — keeping `#+CREATED:` and
 everything below the header — and creates the file with empty `* Decisions` and
@@ -201,6 +199,19 @@ backticks). Run `org-check "$STATE"` again; it must pass.
 
 Keep it lean — decisions, blockers, and position only. Set `#+POSITION:` to point
 at the handoff file, e.g. `handoff written — <slug>/handoffs/<ts>.org; next session: <focus>`.
+
+## Step 5: Open the Next Session
+
+```bash
+~/.agents/bin/handoff-session "$HANDOFF_ORG" "<next session focus>"
+```
+
+Inside OpenCode it starts the next session in the background, with this session's
+agent and model, and prints `NEXT_SESSION: <title>`. Outside OpenCode, or when the
+current session can't be identified, it prints `MANUAL: <prompt to paste>`.
+
+Reply with the handoff path, a 3-line summary, the new `#+POSITION:`, and either
+"Next session `<title>` is open: switch to it and say go" or the manual prompt.
 
 ---
 

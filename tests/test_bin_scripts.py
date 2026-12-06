@@ -5,6 +5,7 @@ runs inside a throwaway git repo in tmp_path so the branch name (and its ticket
 key) is under test control.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -563,6 +564,178 @@ def test_artifact_dir_in_main_checkout_creates_no_links(tmp_path):
     assert not any(p.is_symlink() for p in (main / ".agents").iterdir())
 
 
+# ── handoff-session ────────────────────────────────────────────────────
+
+FAKE_OPENCODE = """#!/usr/bin/env python3
+import json, os, sys
+json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "pwd": os.environ.get("PWD")},
+          open(os.environ["FAKE_OPENCODE_OUT"], "w"))
+"""
+
+
+def fake_opencode_env(tmp_path, session_id="ses_1"):
+    import sqlite3
+
+    db = tmp_path / "opencode.db"
+    con = sqlite3.connect(db)
+    con.execute("create table session_v2 (id text primary key, agent text, model text)")
+    con.execute(
+        "insert into session_v2 values (?, ?, ?)",
+        ("ses_1", "work", '{"id":"opus","providerID":"claude-agent","variant":"high"}'),
+    )
+    con.commit()
+    con.close()
+    fake = tmp_path / "opencode"
+    fake.write_text(FAKE_OPENCODE)
+    fake.chmod(0o755)
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "OPENCODE_DB": str(db),
+        "OPENCODE_BIN": str(fake),
+        "FAKE_OPENCODE_OUT": str(tmp_path / "call.json"),
+    }
+    if session_id:
+        env["OPENCODE_SESSION_ID"] = session_id
+    return env
+
+
+def run_env(script, *args, cwd, env):
+    return subprocess.run(
+        [str(BIN / script), *map(str, args)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def wait_for(path, seconds=5.0):
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if path.exists() and path.stat().st_size:
+            return json.loads(path.read_text())
+        time.sleep(0.05)
+    raise AssertionError(f"{path} never written")
+
+
+def test_handoff_session_starts_the_next_session_in_the_repo(tmp_path):
+    repo = git_repo(tmp_path / "repo")
+    handoff = work(repo, "feat") / "handoffs" / "20261206-120000.org"
+    handoff.parent.mkdir()
+    handoff.write_text("x")
+    env = fake_opencode_env(tmp_path)
+    result = run_env(
+        "handoff-session",
+        ".agents/artifacts/feat/handoffs/20261206-120000.org",
+        "review the PoC",
+        cwd=repo,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    call = wait_for(tmp_path / "call.json")
+    argv = call["argv"]
+    assert argv[0] == "run"
+    assert argv[argv.index("--agent") + 1] == "work"
+    assert argv[argv.index("--model") + 1] == "claude-agent/opus#high"
+    assert argv[argv.index("--title") + 1] == "feat: review the PoC"
+    assert "--auto" not in argv
+    assert str(handoff.resolve()) in argv[-1] and "wait for my go" in argv[-1]
+    assert call["cwd"] == call["pwd"] == str(repo.resolve())
+    assert "feat: review the PoC" in result.stdout
+
+
+def test_handoff_session_outside_opencode_prints_the_manual_step(tmp_path):
+    repo = git_repo(tmp_path / "repo")
+    env = fake_opencode_env(tmp_path, session_id=None)
+    (repo / "x.org").write_text("x")
+    result = run_env(
+        "handoff-session", "x.org", "next", cwd=repo, env=env
+    )
+    assert result.returncode == 0
+    assert "Read " in result.stdout and "x.org" in result.stdout
+    assert not (tmp_path / "call.json").exists()
+
+
+def test_handoff_session_unknown_session_falls_back_to_the_manual_step(tmp_path):
+    repo = git_repo(tmp_path / "repo")
+    env = fake_opencode_env(tmp_path, session_id="ses_missing")
+    (repo / "x.org").write_text("x")
+    result = run_env(
+        "handoff-session", "x.org", "next", cwd=repo, env=env
+    )
+    assert result.returncode == 0
+    assert "Read " in result.stdout
+    assert not (tmp_path / "call.json").exists()
+
+
+def test_handoff_session_malformed_model_falls_back_to_the_manual_step(tmp_path):
+    import sqlite3
+
+    repo = git_repo(tmp_path / "repo")
+    (repo / "h.org").write_text("x")
+    env = fake_opencode_env(tmp_path)
+    con = sqlite3.connect(env["OPENCODE_DB"])
+    con.execute("update session_v2 set model = 'not-json'")
+    con.commit()
+    con.close()
+    result = run_env("handoff-session", "h.org", "next", cwd=repo, env=env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("MANUAL:")
+    assert not (tmp_path / "call.json").exists()
+
+
+def test_handoff_session_rejects_a_missing_handoff(tmp_path):
+    repo = git_repo(tmp_path / "repo")
+    env = fake_opencode_env(tmp_path)
+    result = run_env("handoff-session", "nope.org", "next", cwd=repo, env=env)
+    assert result.returncode != 0
+    assert "nope.org" in result.stderr
+    assert not (tmp_path / "call.json").exists()
+
+
+def test_handoff_session_child_gets_no_session_id_and_the_right_slug(tmp_path):
+    repo = git_repo(tmp_path / "artifacts" / "repo")
+    handoff = work(repo, "feat") / "handoffs" / "h.org"
+    handoff.parent.mkdir()
+    handoff.write_text("x")
+    env = fake_opencode_env(tmp_path)
+    (tmp_path / "opencode").write_text(FAKE_OPENCODE.replace(
+        '"pwd": os.environ.get("PWD")',
+        '"pwd": os.environ.get("PWD"), "sid": os.environ.get("OPENCODE_SESSION_ID")'))
+    run_env("handoff-session", handoff, "next", cwd=repo, env=env)
+    call = wait_for(tmp_path / "call.json")
+    assert call["sid"] is None
+    assert call["argv"][call["argv"].index("--title") + 1] == "feat: next"
+
+
+def test_handoff_session_missing_binary_falls_back_to_the_manual_step(tmp_path):
+    repo = git_repo(tmp_path / "repo")
+    (repo / "h.org").write_text("x")
+    env = {**fake_opencode_env(tmp_path), "OPENCODE_BIN": str(tmp_path / "nonexistent")}
+    result = run_env("handoff-session", "h.org", "next", cwd=repo, env=env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("MANUAL:")
+    assert not list(repo.glob("*.session.log"))
+
+
+def test_handoff_session_from_a_worktree_resolves_through_the_shared_agents(tmp_path):
+    main, wt = repo_with_worktree(tmp_path, track_conventions=True)
+    handoff = main / ".agents/artifacts/feat/handoffs/h.org"
+    handoff.parent.mkdir()
+    handoff.write_text("x")
+    run("artifact-dir", cwd=wt)
+    env = fake_opencode_env(tmp_path)
+    result = run_env("handoff-session", ".agents/artifacts/feat/handoffs/h.org", "next", cwd=wt, env=env)
+    assert result.returncode == 0, result.stderr
+    call = wait_for(tmp_path / "call.json")
+    assert call["argv"][call["argv"].index("--title") + 1] == "feat: next"
+    assert str(handoff.resolve()) in call["argv"][-1]
+    assert call["pwd"] == str(wt.resolve())
+
+
 def test_scripts_are_executable():
-    for name in ["artifact-dir", "md2org", "org-check", "slug"]:
+    for name in ["artifact-dir", "handoff-session", "md2org", "org-check", "slug"]:
         assert shutil.which(name, path=str(BIN)), name
