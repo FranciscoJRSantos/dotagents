@@ -75,6 +75,7 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 | `@log-hours`    | `@log-hours [YYYY-MM-DD \| yesterday]` | Draft a day's Toggl entries from history + sessions; write on approval    |
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |
 | `@reporting`    | `@reporting <assessment\|status\|decision\|architecture>` | Build a structured report; publish to Confluence after preview + PHI scan + confirm |
+| `@standup`      | `@standup [YYYY-MM-DD]`               | Standup brief + review queue from Jira, GitLab and sessions (read-only)   |
 
 ---
 
@@ -87,6 +88,7 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 | `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | all      |
 | `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.org`   | subagent |
 | `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.org` with confidence | subagent |
+| `standup`             | 07:00 weekday automation                        | Unattended `@standup` on `llamared/qwen4-35b-a3b`           | subagent |
 
 ---
 
@@ -96,8 +98,8 @@ Skills call these CLI tools when available. Install them separately.
 
 | Tool                 | Used by                        | Purpose                               |
 |----------------------|--------------------------------|---------------------------------------|
-| `glab`               | `@ship`, `reviewer`            | GitLab CLI for MRs and pipelines      |
-| `acli`               | `@arch`                        | Atlassian CLI for Jira                |
+| `glab`               | `@ship`, `reviewer`, `@standup` | GitLab CLI for MRs and pipelines      |
+| `acli`               | `@arch`, `@standup`            | Atlassian CLI for Jira                |
 | `uv` / `poetry`      | `@ship`                        | Python dependency sync                |
 
 ---
