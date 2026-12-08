@@ -132,7 +132,8 @@ def main():
         lambda: print_issues(
             jira(
                 f"status CHANGED BY currentUser() DURING (startOfDay(-{back}), startOfDay()) "
-                f"OR (assignee = currentUser() AND updated >= startOfDay(-{back}) AND updated < startOfDay())"
+                f"OR (assignee = currentUser() AND updated >= startOfDay(-{back}) AND updated < startOfDay()) "
+                f"OR (reporter = currentUser() AND created >= startOfDay(-{back}) AND created < startOfDay())"
             )
         ),
     )
