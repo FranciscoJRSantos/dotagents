@@ -36,4 +36,5 @@ Read `~/.config/opencode/skills/standup/SKILL.md` and follow Steps 1–3 exactly
 
 ## Step 2: Return
 
-Reply with one line: the brief's path, review count and blocker count.
+Reply with the full brief exactly as written to the file, then one line with its
+path, BECAUSE the reply is what the user reviews in the session.
