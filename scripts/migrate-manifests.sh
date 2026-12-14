@@ -6,7 +6,7 @@
 # For every target the old deploy wrote a .personal-agents-manifest into, remove
 # exactly the entries it lists (when they are real files or dirs, not links) and
 # then the manifest itself, so `stow` can put symlinks in their place. Entries
-# not in a manifest (synced/, nono-sandbox.ts, artifacts/ ...) are never touched.
+# not in a manifest (synced/, third-party plugin files, artifacts/ ...) are never touched.
 # A deployed copy that differs from its repo source (edited in place, or stale) is
 # moved to $PRE_STOW_BACKUP instead of deleted; so is the rules copy, as
 # AGENTS.md.pre-stow, when it differs from global/AGENTS.md. Manifest lines that

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ["Makefile", "scripts", "skills", "agents", "plugins", "bin", "global"]
 SKIP = shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".pytest_cache")
 
+
 def _has_mikefarah_yq():
     if not shutil.which("yq"):
         return False
@@ -24,7 +25,8 @@ def _has_mikefarah_yq():
 
 
 pytestmark = pytest.mark.skipif(
-    not (shutil.which("stow") and _has_mikefarah_yq()), reason="needs stow and mikefarah yq"
+    not (shutil.which("stow") and _has_mikefarah_yq()),
+    reason="needs stow and mikefarah yq",
 )
 
 
@@ -74,7 +76,7 @@ def seed_old_deploy(repo, home):
     (oc / "plugins").mkdir()
     shutil.copytree(repo / "plugins/bg-tasks", oc / "plugins/bg-tasks")
     (oc / "plugins/.personal-agents-manifest").write_text("bg-tasks\n")
-    (oc / "plugins/nono-sandbox.ts").symlink_to("/nonexistent/nono-sandbox.ts")
+    (oc / "plugins/third-party.ts").symlink_to("/nonexistent/third-party.ts")
     (oc / "AGENTS.md").write_text("old deployed rules\n")
     (cl / "skills/synced").mkdir()
     (cl / "skills/synced/keep.txt").write_text("harness-owned")
@@ -99,8 +101,12 @@ def test_link_replaces_deploy_with_resolving_symlinks(env):
             assert link.is_symlink(), link
             assert link.resolve() == skill.resolve()
             assert (link / "SKILL.md").exists()
-    assert (oc / "agents/reviewer.md").resolve() == (repo / "agents/reviewer.md").resolve()
-    assert (cl / "agents/reviewer.md").resolve() == (repo / "build/claude-agents/reviewer.md").resolve()
+    assert (oc / "agents/reviewer.md").resolve() == (
+        repo / "agents/reviewer.md"
+    ).resolve()
+    assert (cl / "agents/reviewer.md").resolve() == (
+        repo / "build/claude-agents/reviewer.md"
+    ).resolve()
     assert "model: inherit" in (cl / "agents/reviewer.md").read_text()
     assert (oc / "plugins/bg-tasks").resolve() == (repo / "plugins/bg-tasks").resolve()
     assert (oc / "AGENTS.md").resolve() == (repo / "global/AGENTS.md").resolve()
@@ -120,8 +126,10 @@ def test_link_leaves_unmanaged_entries_alone(env):
     assert make(repo, home, "link").returncode == 0
     assert (home / ".claude/skills/synced/keep.txt").read_text() == "harness-owned"
     assert (home / ".agents/artifacts/keep.txt").read_text() == "user work"
-    nono = home / ".config/opencode/plugins/nono-sandbox.ts"
-    assert nono.is_symlink() and os.readlink(nono) == "/nonexistent/nono-sandbox.ts"
+    external = home / ".config/opencode/plugins/third-party.ts"
+    assert (
+        external.is_symlink() and os.readlink(external) == "/nonexistent/third-party.ts"
+    )
 
 
 def test_link_is_idempotent_and_backs_up_changed_global_rules(env):
@@ -151,7 +159,9 @@ def test_lint_links_fails_on_broken_link(env):
     repo, home = env
     assert make(repo, home, "link").returncode == 0
     assert make(repo, home, "lint-links").returncode == 0
-    (repo / "stow/opencode/.config/opencode/skills/ghost").symlink_to("../../../../../skills/ghost")
+    (repo / "stow/opencode/.config/opencode/skills/ghost").symlink_to(
+        "../../../../../skills/ghost"
+    )
     # the make target regenerates stow/ first, so call the check itself on the broken tree
     r = subprocess.run(
         [str(repo / "scripts/lint-stow-links.sh")], capture_output=True, text=True
@@ -170,7 +180,14 @@ def test_deploy_targets_are_gone(env):
 
 def snapshot(home):
     return sorted(
-        (str(p.relative_to(home)), os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None)
+        (
+            str(p.relative_to(home)),
+            os.readlink(p)
+            if p.is_symlink()
+            else p.read_bytes()
+            if p.is_file()
+            else None,
+        )
         for p in home.rglob("*")
     )
 
@@ -218,10 +235,16 @@ def test_edited_deployed_copy_is_backed_up_not_deleted(env):
     (home / ".config/opencode/skills/arch/local-note.md").write_text("my edit")
     r = make(repo, home, "link")
     assert r.returncode == 0, r.stdout + r.stderr
-    backups = list(home.glob(".local/state/dotagents-pre-stow/*/.config/opencode/skills/arch/local-note.md"))
+    backups = list(
+        home.glob(
+            ".local/state/dotagents-pre-stow/*/.config/opencode/skills/arch/local-note.md"
+        )
+    )
     assert len(backups) == 1 and backups[0].read_text() == "my edit"
     # unmodified copies are simply removed, not backed up
-    assert not list(home.glob(".local/state/dotagents-pre-stow/*/.config/opencode/skills/ship"))
+    assert not list(
+        home.glob(".local/state/dotagents-pre-stow/*/.config/opencode/skills/ship")
+    )
 
 
 def test_unmanaged_file_colliding_with_a_link_fails_loudly(env):

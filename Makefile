@@ -22,7 +22,7 @@ endif
 ## Link everything into OpenCode, Claude Code and ~/.agents with stow. Edits to skills,
 ## agents, plugins, bin/ and global/AGENTS.md take effect in place; there is no deploy step.
 ## --no-folding keeps the live skills/ and agents/ dirs real, so harness-owned entries
-## (synced/, nono-sandbox.ts) never land inside this repo.
+## (synced/, third-party plugin files) never land inside this repo.
 link: check-cmds stow-gen build-claude
 	@scripts/migrate-manifests.sh $(if $(filter 1,$(DRY_RUN)),--dry-run)
 	@cd stow && stow $(STOW_FLAGS) --no-folding -R -t "$(HOME)" opencode claude agents-home \

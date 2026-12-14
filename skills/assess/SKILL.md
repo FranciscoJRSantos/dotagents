@@ -170,16 +170,15 @@ You verify each unmatched item yourself before writing it: open the two cited li
 Then turn every confirmed unmatched item into a finding record (shape in `finding-schema.md`) in `$DIR/surveys/system.org` under `* Findings`, with `:REPO: system`, `:ID: system-<NN>`, `:PATH:` set to `<repo>/<path>` and the evidence cited as `=<repo>/<path>:<line>=`, so verification and ranking pick it up. `cross-repo.org` stays the readable record; only findings in `surveys/` reach `findings.org`.
 
 
-### Step 6: Log Check (optional, unsandboxed only)
+### Step 6: Log Check (optional, production access only)
 
-The log check reads production telemetry, so it is opt-in and never runs in the sandbox. Detect the sandbox first: no AWS access (`aws sts get-caller-identity` fails) or any `NONO_*` variable in the environment means sandboxed.
+The log check reads production telemetry, so it is opt-in and runs only when the environment has AWS access.
 
 ```bash
-env | grep -qi '^NONO' && echo SANDBOXED
 aws sts get-caller-identity >/dev/null 2>&1 || echo NO_AWS_ACCESS
 ```
 
-- **Sandboxed, or no AWS access** — skip the step. Write `* Coverage gaps` into `$DIR/log-check.org` with the line "Log check skipped: sandboxed or no AWS access" and continue.
+- **No AWS access** — skip the step. Write `* Coverage gaps` into `$DIR/log-check.org` with the line "Log check skipped: no AWS access" and continue.
 - **Otherwise** — confirmation gate. Name the log groups, queues and the 14-day window from the system map and ask: "Run the log check against these (read-only, totals only)?" Run nothing until the user confirms.
 
 On confirmation, run the templates in `log-queries.md` (next to this `SKILL.md`) for each repo that has a log group or queue in the map, and write `log-check.org`:

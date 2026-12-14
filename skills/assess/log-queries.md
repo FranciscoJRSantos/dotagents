@@ -1,6 +1,6 @@
 # Log-check query templates
 
-Used by `@assess` Step 7, unsandboxed only. **Totals only**: every query ends in
+Used by `@assess` Step 7, production access only. **Totals only**: every query ends in
 `stats count(*)` and returns counts by route, caller family and status. Never put a
 raw log line, request or response body, client address, user or record identifier
 into any artifact. Queries may `parse @message` to extract a field, but never display
