@@ -1,3 +1,5 @@
+Ticket: <KEY> — company work only; omit for personal work.
+
 ## What
 <Bullet points describing what changed — the concrete changes made>
 

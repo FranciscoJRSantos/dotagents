@@ -76,6 +76,58 @@ company branch pass.
 
 ---
 
+## Queue Mode (company: `@build <EPIC-KEY>`)
+
+An epic key runs the epic's ready tickets as a sequential queue, with
+one folder, branch and MR per ticket. The queue is computed live from Jira, never
+kept locally.
+
+1. **Authorise once.** Ask with the `question` tool: "Run the EPIC-12 queue and move
+   each ticket to *In Dev* when I start it and *Code Review* when its MR opens?" —
+   *Run with transitions*, *Run without transitions*, *Cancel*. The answer holds
+   once per queue run; never ask per ticket, and never move a ticket past
+   `Code Review` (QA onward belongs to humans and CI).
+
+2. **Fetch the queue.** Only tickets ready for development — `Backlog` and
+   `In Analysis` are not, and `statusCategory != Done` also drops `Cancelled`:
+
+   `parent = EPIC AND statusCategory != Done AND status in ("Dev Pick Up", "To Do")`,
+   with the epic key in place of `EPIC`:
+
+   ```bash
+   EPIC=EPIC-12
+   acli jira workitem search --paginate --json \
+     --jql "$(printf 'parent = %s AND statusCategory != Done AND status in ("Dev Pick Up", "To Do")' "$EPIC")"
+   acli jira workitem search --json --jql "parent = $EPIC AND status = \"In Dev\""   # interrupted earlier
+   ```
+
+   Tickets already `In Dev` are not queued; list them in the report as possibly
+   interrupted, for the user to resume or reset.
+
+3. **Order by "blocks" links.** Read each ticket's links (`acli jira workitem view <KEY> --json`,
+   `issuelinks`) and run a ticket only after every ticket that blocks it is done or
+   earlier in this queue. A ticket blocked by an open ticket outside the queue is
+   skipped and reported.
+
+4. **Per ticket, in order:**
+   1. Branch from the default branch: `git switch -c <KEY>-<slug> <default branch>`.
+   2. Plan it with the `arch` skill in company ticket mode (`@arch <KEY>`) — mechanical,
+      no approval. If `@arch` stops to ask, ask the user; if they defer, skip the ticket
+      (it stays in its ready status).
+   3. Transition it (when authorised), only now that it has a plan:
+      `acli jira workitem transition --key <KEY> --status "In Dev" --yes`.
+   4. Build it: Steps 1–10 on its folder.
+   5. Review it with the `review` skill (`@review <slug>`), then ship it with the `ship`
+      skill — one MR per ticket, carrying the risk reason when escalated.
+   6. Transition it (when authorised): `acli jira workitem transition --key <KEY> --status "Code Review" --yes`,
+      and show the MR URL.
+
+5. **Report** the queue: shipped tickets with MR URLs, skipped ones with the reason.
+
+`# deferred: sequential ticket queue, worktree per independent ticket plus session.move if throughput matters`
+
+---
+
 ## Step 1: Load the Work Folder
 
 Each piece of work lives in `.agents/artifacts/<slug>/`. Resolve it with
@@ -102,6 +154,10 @@ DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
   If the folder has no `board.org` (a grill log that was never planned), ask:
   > "`<slug>` has no `board.org`. Run `@arch <slug>` first, or continue in ad-hoc
   > mode in this folder?"
+- An **epic key** as the argument — check before this block: an argument shaped like
+  `[A-Z]+-[0-9]+` with no folder of that name is fetched
+  (`acli jira workitem view <KEY> --json`); when its issue type is Epic, go to
+  [Queue Mode](#queue-mode-company-build-epic-key) instead of resolving a folder.
 - **`NONE`** — there is no work at all: enter [ad-hoc mode](#ad-hoc-mode-no-plan).
 - **`AMBIGUOUS: …`** or **`NOT FOUND: <slug>`** — show the output and ask which slug
   to use, then run the block again with it.
@@ -419,8 +475,8 @@ sed -n 's/^#+SUITE_SECONDS:[[:space:]]*//p' "$BOARD"
 The prompt carries: `DIR`, the slice number, title and `:MODE:`, each criterion's ID
 and text, the module interfaces, `SUITE_SECONDS` (or empty), the project review rules
 (`.agents/review.md`), and for a resumed `DOING` slice, that the working tree may hold
-partial work. Company work: the criteria come from the Jira ticket instead of
-`plan.org`.
+partial work. Company work: the criteria come from `board.org` (copied from the
+ticket by `@arch`) instead of `plan.org`.
 
 The builder ends with one line. Check it, and keep the builder's `sessionID`:
 

@@ -569,6 +569,7 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
   # Build the description from templates/mr-description.md, filling each section
   # from the plan, the diff, and the review artifact. Include the **Breaking changes**
   # section only when the change actually breaks something — omit it otherwise.
+  # For company work, open with `Ticket: <KEY>` so the MR links the Jira ticket.
   # Include **Review risk** only for company work (the work folder carries
   # #+TICKET: or the branch holds a Jira key) with RISK=escalate: RISK_REASON from
   # Step 2 and the "Not covered" list from review.org.

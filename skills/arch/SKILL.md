@@ -52,6 +52,7 @@ artifacts for detail.
 |---|---|---|---|
 | `@arch <slug>` | `<slug>/decisions.org` | `<slug>` | none |
 | `@arch PROJ-123` | the Jira ticket, plus any log with `#+TICKET: PROJ-123` | that log's folder, else `proj-123-<summary>` | fetch + post |
+| `@arch EPIC-12` (an Epic) | the epic and its children — [Epic Mode](#epic-mode-company) | `epic-12-<summary>` | fetch; create tickets after approval |
 | `@arch` | pick from folders with `decisions.org` and no `plan.org` | the picked one | none |
 
 `~/.agents/bin/artifact-dir <slug>` resolves a folder: it prints
@@ -131,6 +132,21 @@ Extract:
 - Acceptance criteria (explicit or implied)
 - Any linked tickets or context
 
+**A Jira key means company work.** If the issue type is Epic, go to
+[Epic Mode](#epic-mode-company). Otherwise planning the ticket is mechanical — the
+team already reviewed the epic and the user approved the ticket drafts:
+
+- Plan with no approval prompt (Step 7 is skipped), and keep the ticket's numbered
+  `AC1:` criteria verbatim as the plan's Acceptance Criteria.
+- When the ticket is ambiguous, leaves a design decision open (suggest `@spec`), has
+  unnumbered or `TBD` criteria, or contradicts the code you read in Step 4, stop and ask
+  instead of guessing.
+- Post the plan summary as a Jira comment (8b) and write `board.org` (8d) with
+  `#+TICKET: <KEY>` in its header — the company marker `@build`, `@review` and `@ship`
+  read — and the ticket's criteria copied under a `* Acceptance Criteria` heading as
+  `- AC1: …` lines, so `@build` and the reviewer read them locally. Write no `plan.org`
+  (skip 8c): Jira holds the ticket and the plan comment, and a local copy would drift.
+
 ### 1c. No argument
 
 List the folders with a `decisions.org` and no `plan.org` yet — those are the
@@ -143,6 +159,68 @@ done
 ```
 
 If there are none, ask for a Jira key and continue with 1b.
+
+---
+
+## Epic Mode (company)
+
+`@arch <EPIC-KEY>` turns a team-reviewed epic into tickets `@build` can queue. The
+user's review of the ticket drafts is the gate; nothing reaches Jira before it.
+
+1. **Read** the epic, its existing children and any linked spec:
+
+   ```bash
+   acli jira workitem view EPIC-12 --json
+   acli jira workitem search --jql 'parent = EPIC-12' --paginate --json
+   ```
+
+   If the epic is a catch-all with no end condition, offer the Epic Breakdown Plan
+   (Step 3) instead and stop here.
+
+2. **Draft** `tickets.md` in the epic's folder (`DIR=.agents/artifacts/$(~/.agents/bin/slug "EPIC-12 <summary>")`,
+   after the `.agents/.gitignore` block in 8a). One section per ticket, each small
+   enough for one MR, with numbered criteria and its dependencies:
+
+   ```markdown
+   ## T1: <summary>
+   Type: Story
+   Blocks: T3
+   Description: <what and why, in the team's words>
+   Acceptance criteria:
+   - AC1: <testable condition>
+   - AC2: <testable condition>
+   Out of scope: <what this ticket does not cover>
+   ```
+
+   Lead the file with the epic's out-of-scope list and a one-line table of the
+   tickets and their `Blocks` order, so the user reviews criteria, scope and slicing
+   first. Never invent criteria the epic does not support; list open questions at the
+   top instead.
+
+   **Re-runs never duplicate.** When `tickets.md` already exists, edit it instead of
+   redrafting: keep sections that carry a key (`## T1: … (PROJ-130)`) as created, and
+   drop any new draft whose summary matches an existing child from step 1.
+
+3. **Approve** with the `question` tool: "Create these <N> tickets under EPIC-12?" —
+   *Create*, *Edit* (the user edits `tickets.md`, then ask again), *Cancel*. Only an
+   explicit *Create* goes on.
+
+4. **Create** each ticket without a key as a child of the epic, then the "blocks"
+   links. Before creating, re-read `tickets.md` and list the epic's children again;
+   skip any ticket whose summary is already a child (a crash may have created it before
+   its key was written). The body — description, `AC1:` list, out of scope — is
+   converted to ADF with this skill's `md_to_adf.py` (see 8b for `SKILL_DIR`):
+
+   ```bash
+   timeout 10 python3 "$SKILL_DIR/md_to_adf.py" "$BODY_MD" "$BODY_JSON"
+   acli jira workitem create --project <PROJ> --type Story --parent EPIC-12 \
+     --summary "<summary>" --description-file "$BODY_JSON" --json
+   # T1 blocks T3:
+   acli jira workitem link create --out <T1 key> --in <T3 key> --type Blocks --yes
+   ```
+
+   Write each new key into its heading (`## T1: <summary> (PROJ-130)`) right after its
+   create returns, and show the keys. `@build EPIC-12` then runs them as a queue.
 
 ---
 
@@ -467,6 +545,9 @@ Please provide a specific numeric threshold for each before this plan can be app
 Only show the approval prompt once all thresholds are concrete and numeric (or
 explicitly N/A with a stated reason). Feature, API QoL and Epic plans skip this
 gate — their acceptance criteria are testable conditions, not numeric thresholds.
+A company ticket (a Jira key that is not an epic) skips this approval — see 1b — and
+goes straight to Step 8 unless something made you stop and ask.
+
 The prompt names what approval does in the current mode:
 
 - **Jira key:** *"Does this plan look right? Say 'approved' to post it as a Jira comment and write `plan.org` and `board.org`, or tell me what to adjust."*
@@ -478,8 +559,10 @@ Do not write anything yet.
 
 ## Step 8: Write Artifacts
 
-The user must say "approved", "yes", "lgtm", or similar. If they ask for changes,
-revise the plan and show the updated version.
+For a slug or the Step 7 prompt, the user must say "approved", "yes", "lgtm", or
+similar; if they ask for changes, revise the plan and show the updated version. A
+company ticket (1b) writes its artifacts without waiting — it reached this step only
+because nothing made you stop and ask.
 
 Save the approved plan Markdown once. The same file feeds the Jira comment (8b)
 and `plan.org` (8c), so the two never drift:

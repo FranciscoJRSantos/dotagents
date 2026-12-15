@@ -269,3 +269,34 @@ def test_docs_describe_the_split():
         assert "slice-builder" in text, rel
     agents = read("AGENTS.md").lower()
     assert "opencode run" in agents and "child session" in agents
+
+
+# --- AC12 (D4, D10): company mode — epic tickets and the Jira queue -------------------
+
+QUEUE_JQL = 'parent = EPIC AND statusCategory != Done AND status in ("Dev Pick Up", "To Do")'
+
+
+def test_arch_epic_mode_drafts_tickets_and_creates_them_only_after_approval():
+    epic = read("skills/arch/SKILL.md").split("## Epic Mode", 1)[1].split("\n## Step", 1)[0]
+    assert "tickets.md" in epic and "AC1:" in epic and "blocks" in epic.lower()
+    assert "`question`" in epic
+    assert epic.index("`question`") < epic.index("acli jira workitem create")
+
+
+def test_arch_company_ticket_planning_is_mechanical():
+    arch = read("skills/arch/SKILL.md")
+    company = arch.split("### 1b. Jira key", 1)[1].split("### 1c.", 1)[0]
+    for needle in ("no approval", "stop and ask", "no `plan.org`", "Jira comment"):
+        assert needle in company, needle
+
+
+def test_build_runs_the_jira_queue_with_one_authorisation():
+    queue = read("skills/build/SKILL.md").split("## Queue Mode", 1)[1].split("\n## Step", 1)[0]
+    assert QUEUE_JQL in queue
+    for needle in ('"In Dev"', '"Code Review"', "blocks", "`question`", "once per queue run",
+                   "one folder, branch and MR per ticket"):
+        assert needle in queue, needle
+
+
+def test_ship_links_the_ticket_in_company_mrs():
+    assert "Ticket:" in read("skills/ship/templates/mr-description.md")
