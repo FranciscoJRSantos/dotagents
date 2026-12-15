@@ -1,0 +1,12 @@
+diff --git a/shop/users.py b/shop/users.py
+index 79475eb..bbb68d9 100644
+--- a/shop/users.py
++++ b/shop/users.py
+@@ -1,5 +1,7 @@
+ import sqlite3
+ 
++ADMIN_ROLE = "admin"
++
+ 
+ def find_user(con: sqlite3.Connection, email: str):
+     return con.execute("SELECT id, email, role FROM users WHERE email = ?", (email,)).fetchone()

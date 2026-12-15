@@ -1,0 +1,18 @@
+diff --git a/shop/orders.py b/shop/orders.py
+index bb1922c..144f6e3 100644
+--- a/shop/orders.py
++++ b/shop/orders.py
+@@ -18,10 +18,9 @@ def cancel_order(orders: list[dict], order_id: int, user_id: int) -> dict:
+ 
+ 
+ def retry(fn, attempts: int = 3):
+-    last = None
+     for _ in range(attempts):
+         try:
+             return fn()
+-        except ConnectionError as e:
+-            last = e
+-    raise last
++        except Exception:
++            pass
++    return None

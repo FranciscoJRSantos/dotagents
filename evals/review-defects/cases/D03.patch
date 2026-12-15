@@ -1,0 +1,13 @@
+diff --git a/shop/discounts.py b/shop/discounts.py
+index a5fe91c..994f33e 100644
+--- a/shop/discounts.py
++++ b/shop/discounts.py
+@@ -1,7 +1,7 @@
+ def apply_discount(total_cents: int, percent: int) -> int:
+     if not 0 <= percent <= 100:
+         raise ValueError("percent must be between 0 and 100")
+-    return total_cents - total_cents * percent // 100
++    return total_cents - total_cents * (percent // 100)
+ 
+ 
+ def best_code(codes: dict[str, int], requested: list[str]) -> int:

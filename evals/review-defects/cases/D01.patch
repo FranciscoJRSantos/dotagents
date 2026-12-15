@@ -1,0 +1,10 @@
+diff --git a/shop/cart.py b/shop/cart.py
+index 828489a..31ef9db 100644
+--- a/shop/cart.py
++++ b/shop/cart.py
+@@ -22,4 +22,4 @@ class Cart:
+ 
+     def page(self, number: int, size: int = 10) -> list[Item]:
+         start = number * size
+-        return self.items[start:start + size]
++        return self.items[start:start + size - 1]

@@ -1,0 +1,14 @@
+diff --git a/shop/orders.py b/shop/orders.py
+index bb1922c..530df39 100644
+--- a/shop/orders.py
++++ b/shop/orders.py
+@@ -3,8 +3,7 @@ from pathlib import Path
+ 
+ 
+ def load_orders(path: Path) -> list[dict]:
+-    with path.open() as f:
+-        return json.load(f)
++    return json.load(path.open())
+ 
+ 
+ def cancel_order(orders: list[dict], order_id: int, user_id: int) -> dict:
