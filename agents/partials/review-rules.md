@@ -5,21 +5,25 @@
 - Obvious logic bugs or off-by-one errors
 - Unhandled exceptions or missing error handling in critical paths
 - SQL queries or shell commands built from unsanitized user input
-- Debug statements, `console.log`, `print()`, or leftover `TODO`/`FIXME` comments
-
-**Python-specific:**
-- Bare `except:` clauses (should catch specific exceptions)
 - Mutable default arguments (e.g. `def foo(x=[])`)
-- Missing type hints on public functions (suggestion level)
-- Use of `==` to compare against `None` (should use `is`)
 - Resources not managed with context managers (`with` blocks)
-
-**Ruby-specific:**
-- Missing guard clauses / deep nesting that could be flattened
 - N+1 query patterns (ActiveRecord loops without eager loading)
-- Symbols vs strings used inconsistently as hash keys
-- Missing `.freeze` on constant strings
-- Rescuing `Exception` instead of `StandardError`
+
+**Linter-covered checks** — skip this block for Python when the project configures
+ruff (`ruff.toml`, `.ruff.toml`, or `[tool.ruff]` in `pyproject.toml`), and for Ruby
+when it configures rubocop (`.rubocop.yml`); the linter already reports them and
+`@build` runs it:
+
+```bash
+ls ruff.toml .ruff.toml .rubocop.yml 2>/dev/null; grep -l '^\[tool\.ruff' pyproject.toml 2>/dev/null
+```
+
+- Debug statements, `console.log`, `print()`, or leftover `TODO`/`FIXME` comments
+- Python: bare `except:` clauses; `==` against `None`; missing type hints on public
+  functions (suggestion level)
+- Ruby: missing `.freeze` on constant strings; rescuing `Exception` instead of
+  `StandardError`; deep nesting that guard clauses would flatten; symbols and
+  strings mixed as hash keys
 
 ## Domain vocabulary routing
 
@@ -109,6 +113,15 @@ the tag says what kind of comment it is. Use only these tags:
 Prefer `[Question]` over a confident `[Issue]` when the finding depends on intent
 you cannot verify from the diff and its callers.
 
+## Evidence
+
+Every Critical or Warning finding carries `evidence:` — the concrete input, code
+path or caller that triggers it (e.g. `evidence: process_item(None) from
+api.py:88 reaches item.id`). A finding you cannot ground that way is not yet a
+defect: downgrade it to `[Question]` at 🟢 Suggestion severity with
+`action: confirm-intent`. The orchestrator re-reads each cited line and caller and
+drops findings whose evidence does not hold, so cite what you actually read.
+
 ## Output Format
 
 Structure output as:
@@ -136,6 +149,7 @@ Structure output as:
   severity: critical        # critical | warning | suggestion
   tag: issue                # issue | suggestion | question | discussion | nitpick | praise
   action: fix               # fix | confirm-intent | none
+  evidence: <the input, path or caller that triggers it — required for critical and warning>
   fix: <the change to make, imperative, one or two sentences>
   verify: <how to confirm the fix: a test to add or run, or a behaviour to check>
   ```
@@ -179,7 +193,8 @@ Each finding has two halves, written once and kept together:
 - **🤖 agent** — a YAML block a fixing agent can act on without reading the 🧑
   text. `action` is `fix` for `[Issue]`, `[Suggestion]` and `[Nitpick]`,
   `confirm-intent` for `[Question]` and `[Discussion]` (the agent must ask a
-  human before editing), and `none` for `[Praise]`. With `confirm-intent`,
+  human before editing), and `none` for `[Praise]`. `evidence` is required at
+  critical and warning severity (see Evidence). With `confirm-intent`,
   `fix` names the change to make if the answer confirms the concern. Omit `fix`
   and `verify` when `action` is `none`.
 

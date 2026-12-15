@@ -111,3 +111,44 @@ def test_review_reuses_a_matching_stamp_and_records_checks():
 def test_ship_skips_checks_on_a_matching_stamp():
     ship = section(read("skills/ship/SKILL.md"), "## Step 1:")
     assert "checks-stamp check" in ship and "MATCH" in ship
+
+
+# --- AC6, AC7 (D5, D6): reviewer routing, context and evidence ----------------------
+
+ROUTING = {
+    "slice-company": "claude-agent/sonnet#medium",
+    "slice-personal": "opencode-go/glm-5.3-flash",
+    "branch-company": "claude-agent/sonnet#high",
+    "branch-personal": "opencode-go/glm-5.4#high",
+    "fallback-company": "claude-agent/opus#high",
+    "fallback-personal": "opencode-go/kimi-k3.1-pro",
+}
+
+
+def test_build_and_review_route_reviewers_by_pass_and_plane():
+    for rel in ("skills/build/SKILL.md", "skills/review/SKILL.md"):
+        routing = section(read(rel), "## Subagent Routing")
+        for model in ROUTING.values():
+            assert model in routing, (rel, model)
+        assert "company" in routing.lower() and "#+TICKET:" in routing
+
+
+def test_reviewer_default_model_is_company_safe():
+    front = read("agents/reviewer.md").split("\n---\n", 1)[0]
+    model = [l for l in front.splitlines() if l.startswith("model:")][0]
+    assert "opencode-go/" not in model
+
+
+def test_reviewer_reads_targeted_context_and_criteria():
+    reviewer = read("agents/reviewer.md")
+    assert "head -40" not in reviewer
+    assert "read the full file" not in reviewer
+    for needle in ("enclosing function", "direct callers", "related tests", ":ACS:", "tests last"):
+        assert needle in reviewer, needle
+
+
+def test_review_rules_require_evidence_and_gate_nitpicks_on_linters():
+    rules = read("agents/partials/review-rules.md")
+    assert "evidence:" in rules and "fix:" in rules and "verify:" in rules
+    assert "[Question]" in rules.split("evidence", 1)[1]
+    assert "ruff" in rules and "rubocop" in rules

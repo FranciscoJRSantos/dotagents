@@ -45,14 +45,25 @@ artifacts for detail.
 
 ## Subagent Routing
 
-This skill spawns a `reviewer` subagent (Step 10). The reviewer **must use a different model family** than the orchestrator — never review with the same model that implemented the code.
+This skill spawns a `reviewer` subagent (Step 10, the slice pass). Never review with the model that
+implemented the code.
 
-**Required:** Spawn the reviewer with explicit model:
-```
-model: opencode-go/glm-5.3-flash
-```
+Pick the reviewer model by pass and plane — pass it as the subagent's `model` on
+every call, never rely on the agent's default:
 
-This keeps review independent (different family = independent signal) and off the company quota. See global `AGENTS.md` → "Model routing" for the canonical table.
+| Pass   | Covers                                           | Company                      | Personal                    |
+|--------|--------------------------------------------------|------------------------------|-----------------------------|
+| Slice  | Every slice: diff plus that slice's criteria     | `claude-agent/sonnet#medium` | `opencode-go/glm-5.3-flash` |
+| Branch | Once per MR: cross-slice, risk, not-covered list | `claude-agent/sonnet#high`   | `opencode-go/glm-5.4#high`  |
+
+Fallbacks when the branch model is unavailable: `claude-agent/opus#high` (company),
+`opencode-go/kimi-k3.1-pro` (personal). Colleague MRs use the company branch pass.
+
+**Company code never goes to an `opencode-go` model.** It is company code when the
+work folder carries `#+TICKET:`, the branch holds a Jira key, or `origin` is the
+company GitLab; when unsure, use the company column. The company plane has one
+model family, so there the rule is "a different model", not "a different family".
+See global `AGENTS.md` → "Model routing".
 
 ---
 

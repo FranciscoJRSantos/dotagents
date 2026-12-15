@@ -74,4 +74,5 @@ Example of the target style:
 - `/<skill>` → <model>; escalate to <model> only for <condition>.
 - `/<skill>` → <model> for <case>, <model> for <case>.
 - `/<skill>` → <model> — never the same model family that implemented the code.
+- Company code never goes to an `opencode-go` (personal-plane) model BECAUSE that is a compliance problem that cannot be undone; on the company plane, review with a different model of the same family.
 - If the session's current model doesn't fit the skill about to run, suggest a switch before starting instead of silently proceeding.
