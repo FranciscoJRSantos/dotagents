@@ -39,6 +39,8 @@ artifacts for detail.
 - Ticket type detection can fail for hybrid tickets (e.g. a Feature with ML evaluation components). When in doubt, ask the user rather than guessing — getting the type wrong produces a structurally mismatched plan.
 - Never invent metric values, thresholds, or acceptance criteria — if the ticket doesn't specify them, mark them as `TBD` and flag this to the user before proceeding.
 - `acli jira workitem comment create` accepts `--body-file` for ADF JSON. Always convert markdown plans to ADF before posting (Step 5 handles this).
+- Never settle a design decision the ticket or decision log leaves open BECAUSE a plan built on an invented decision is worse than no plan. Name the open decision and suggest `@spec <slug>` to resolve it first.
+- Always number acceptance criteria `AC1..n` and give every slice the `:ACS:` it delivers BECAUSE `@build` re-reads them before each test and review, and `org-check` fails a board slice without `:ACS:` when `plan.org` numbers its criteria.
 
 ---
 
@@ -196,9 +198,9 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 4. Evaluation — [eval script, dataset, how metrics are computed]
 
 ## Evaluation Criteria
-| Metric | Baseline | Success Threshold | Source |
-|--------|----------|-------------------|--------|
-| [metric] | [value from ticket] | [threshold from ticket] | [ticket field] |
+| AC | Metric | Baseline | Success Threshold | Source |
+|----|--------|----------|-------------------|--------|
+| AC1 | [metric] | [value from ticket] | [threshold from ticket] | [ticket field] |
 
 ## Failure Criteria and Next Steps
 - **Failure if:** [condition that clearly indicates the hypothesis is false]
@@ -226,13 +228,17 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 |----------|--------|-----------------|
 | [service/team] | [what breaks or changes] | [yes/no + notes] |
 
+## Acceptance Criteria
+- [ ] AC1: [contract condition — schema, status code or latency bound]
+- [ ] AC2: [testable condition]
+
 ## Implementation Steps
 1. [ordered steps]
 
 ## Test Plan
-- Schema contract tests: [what to validate]
-- Status code tests: [expected codes per scenario]
-- Latency regression: [threshold and measurement method]
+- Schema contract tests (AC1): [what to validate]
+- Status code tests (AC…): [expected codes per scenario]
+- Latency regression (AC…): [threshold and measurement method]
 ```
 
 ---
@@ -247,9 +253,9 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 [What it will do after — be specific]
 
 ### Definition of Done
-[Exact, production-observable criteria — not "pipeline passes" but e.g.
-"deploy job completes in <3 min on merge to main; canary error rate stays
-below 0.1% for 10 minutes post-deploy; alert X stays silent"]
+Exact, production-observable criteria — not "pipeline passes":
+- [ ] AC1: [e.g. deploy job completes in <3 min on merge to main]
+- [ ] AC2: [e.g. canary error rate stays below 0.1% for 10 minutes post-deploy]
 
 ## Implementation Steps
 | Step | Description | Rollback point |
@@ -275,8 +281,8 @@ How to confirm this is working in production:
 [As a [role] I want [capability] so that [outcome]]
 
 ## Acceptance Criteria
-- [ ] [testable condition]
-- [ ] [testable condition]
+- [ ] AC1: [testable condition]
+- [ ] AC2: [testable condition]
 
 ## Technical Approach
 [Architecture decisions, key components, data flow]
@@ -374,7 +380,8 @@ Group the module interfaces from Step 4 into slices by dependency order:
 3. Assign each slice an ID, title, description, and mode
 
 **Slice rules:**
-- Each acceptance criterion → at least one slice that addresses it
+- Each acceptance criterion → at least one slice that addresses it; each slice lists
+  the criteria it delivers in `acs`
 - **Every slice defaults to `mode: afk`** — autonomous execution, no per-slice human gates
 - `mode: hitl` is only for work that explicitly requires human review before proceeding. Justify every `hitl` slice in its `description`; when in doubt, use `afk`
 - Slices with no blocking dependencies can run concurrently — that is derivable
@@ -389,6 +396,7 @@ slices:
     title: "Define types and schemas"
     description: "Core data types that all downstream modules depend on"
     mode: afk
+    acs: [AC1]
     blocks: [2, 3]
     blocked_by: []
     module_interfaces:
@@ -399,6 +407,7 @@ slices:
     title: "Implement business logic"
     description: "Pure domain logic for item processing"
     mode: afk
+    acs: [AC2]
     blocks: [5]
     blocked_by: [1]
     module_interfaces:
@@ -409,6 +418,7 @@ slices:
     title: "Add API endpoints"
     description: "REST endpoints for CRUD operations"
     mode: afk
+    acs: [AC2, AC3]
     blocks: [5]
     blocked_by: [1]
     module_interfaces:
@@ -421,7 +431,19 @@ slices:
 
 ## Step 7: Present for Approval
 
-Show the full plan and the Kanban board decomposition.
+Lead with what the user must judge: the acceptance criteria, the out-of-scope list,
+and the traceability from Steps 5 and 6 as one table mapping each criterion to the slice that
+delivers it and the test that proves it. Append the same table to the plan as
+`## Traceability (AC → slice → test)`, so it lands in `plan.org`:
+
+```markdown
+| AC | Slice | Test |
+|----|-------|------|
+| AC1 | 1 | `tests/test_x.py::test_y` |
+| AC2 | 2, 3 | manual: <what to check> |
+```
+
+Then show the full plan and the Kanban board decomposition.
 
 **For ML experiment and CI/CD plans only, scan success metrics and thresholds for
 placeholder values before asking for approval.** Check the Evaluation Criteria
@@ -541,9 +563,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 
 - One `* TODO Slice <N>: <title>` heading per slice, all starting as `TODO`.
 - The property drawer comes right after the heading. `:SLICE:` (never `:ID:`,
-  which org-id owns), `:MODE:` `hitl` or `afk`, `:BLOCKS:` and `:BLOCKED_BY:` as
-  space-separated slice numbers (empty when none), and `:COMMIT:` always present
-  and empty.
+  which org-id owns), `:MODE:` `afk` or `hitl`, `:BLOCKS:` and `:BLOCKED_BY:` as
+  space-separated slice numbers (empty when none), `:ACS:` as the space-separated
+  criteria the slice delivers (e.g. `AC1 AC3`), and `:COMMIT:` always present and
+  empty.
 - Then the description (justify every `afk` there) and a `** Module interfaces`
   list. Write Org markup: `=path=` and `~code~`, `*bold*`, never backticks or `**`.
 
@@ -555,9 +578,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 * TODO Slice 1: <slice title>
 :PROPERTIES:
 :SLICE: 1
-:MODE: hitl
+:MODE: afk
 :BLOCKS: 2 3
 :BLOCKED_BY:
+:ACS: AC1
 :COMMIT:
 :END:
 <what this slice delivers; for afk, why it is safe to run unattended>
@@ -568,9 +592,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 * TODO Slice 2: <slice title>
 :PROPERTIES:
 :SLICE: 2
-:MODE: hitl
+:MODE: afk
 :BLOCKS:
 :BLOCKED_BY: 1
+:ACS: AC2 AC3
 :COMMIT:
 :END:
 <description>

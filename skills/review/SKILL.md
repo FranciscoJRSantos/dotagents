@@ -174,10 +174,14 @@ matches HEAD:
 REVIEWED_HEAD=$(git rev-parse HEAD)
 ```
 
-Derive the status from the reviewer's findings:
+Derive the status from the reviewer's findings, and the risk from Step 4:
 
 - `STATUS=clean` — no Critical or Warning findings
 - `STATUS=has-findings` — any Critical or Warning items present
+- `RISK=auto-pass` or `RISK=escalate`
+- `RISK_REASON=<one line>` — the escalation class, heuristic or finding that decided
+  it (e.g. `touches auth: app/models/session.rb`), or `no escalation class` on auto-pass
+  — plain words, no markup, because `md2org` rejects Markdown leftovers
 
 ### With artifact folder
 
@@ -191,14 +195,16 @@ EOF
 
 ~/.agents/bin/md2org "$REPORT_MD" "$ARTIFACT_DIR/review.org" \
   REVIEWED_HEAD="$REVIEWED_HEAD" \
-  STATUS="$STATUS" && rm -f "$REPORT_MD"
+  STATUS="$STATUS" \
+  RISK="$RISK" \
+  RISK_REASON="$RISK_REASON" && rm -f "$REPORT_MD"
 ```
 
 `md2org` must exit 0 before you continue. On a non-zero exit it prints `file:line`
 per Markdown leftover and keeps both files: fix the lines in `$REPORT_MD` and run it
 again.
 
-The resulting `review.org` has `#+REVIEWED_HEAD:` and `#+STATUS:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
+The resulting `review.org` has `#+REVIEWED_HEAD:`, `#+STATUS:`, `#+RISK:` and `#+RISK_REASON:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
 
 If `ARTIFACT_DIR` is not set (the argument was a scope, not a slug), derive the slug from the current branch name and write the review report to `.agents/artifacts/<slug>/review.org`, or abort if a slug cannot be derived.
 

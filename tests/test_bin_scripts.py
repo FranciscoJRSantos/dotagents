@@ -739,3 +739,83 @@ def test_handoff_session_from_a_worktree_resolves_through_the_shared_agents(tmp_
 def test_scripts_are_executable():
     for name in ["artifact-dir", "handoff-session", "md2org", "org-check", "slug"]:
         assert shutil.which(name, path=str(BIN)), name
+
+
+# ── org-check: acceptance-criteria schema ─────────────────────────────
+
+PLAN_WITH_ACS = """#+TITLE: Plan: x
+
+** Acceptance Criteria
+- [ ] AC1: first criterion
+- [ ] AC2 (D4): second criterion
+"""
+
+BOARD_SLICE = """* TODO Slice {n}: Title {n}
+:PROPERTIES:
+:SLICE: {n}
+:MODE: afk
+:BLOCKS:
+:BLOCKED_BY:
+{acs}:COMMIT:
+:END:
+Description.
+"""
+
+
+def write_board(folder, *acs_lines, keywords=""):
+    body = "#+TITLE: Board: x\n#+TODO: TODO DOING | DONE SKIPPED\n" + keywords + "\n"
+    for n, acs in enumerate(acs_lines, start=1):
+        body += BOARD_SLICE.format(n=n, acs=acs)
+    board = folder / "board.org"
+    board.write_text(body)
+    return board
+
+
+def test_org_check_fails_a_board_slice_without_acs_when_the_plan_defines_acs(tmp_path):
+    (tmp_path / "plan.org").write_text(PLAN_WITH_ACS)
+    board = write_board(tmp_path, ":ACS: AC1\n", "", ":ACS:\n")
+    result = run("org-check", board)
+    assert result.returncode == 1
+    assert "Slice 1" not in result.stdout
+    assert f"{board}:" in result.stdout
+    assert "Slice 2" in result.stdout and "Slice 3" in result.stdout
+    assert ":ACS:" in result.stdout
+
+
+def test_org_check_passes_a_board_whose_slices_all_carry_acs(tmp_path):
+    (tmp_path / "plan.org").write_text(PLAN_WITH_ACS)
+    board = write_board(
+        tmp_path, ":ACS: AC1\n", ":ACS: AC1 AC2\n",
+        keywords="#+SUITE_SECONDS: 12\n#+CHECKS_PASSED_TREE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
+    )
+    result = run("org-check", board)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("plan", [None, "#+TITLE: Plan: x\n\n** Acceptance Criteria\n- [ ] a criterion\n"])
+def test_org_check_does_not_require_acs_without_numbered_plan_criteria(tmp_path, plan):
+    if plan is not None:
+        (tmp_path / "plan.org").write_text(plan)
+    board = write_board(tmp_path, "")
+    assert run("org-check", board).returncode == 0
+
+
+def test_org_check_accepts_review_keywords(tmp_path):
+    review = tmp_path / "review.org"
+    review.write_text(
+        "#+TITLE: Review\n#+REVIEWED_HEAD: abc\n#+STATUS: clean\n#+CHECKS: pass\n"
+        "#+RISK: escalate\n#+RISK_REASON: touches auth\n\n* Summary\nFine.\n"
+    )
+    assert run("org-check", review).returncode == 0
+
+
+def test_org_check_detects_criteria_numbered_in_an_ml_table(tmp_path):
+    (tmp_path / "plan.org").write_text(
+        "** Evaluation Criteria\n| AC | Metric | Threshold |\n|----+--------+-----------|\n| AC1 | AUC | 0.85 |\n"
+    )
+    assert run("org-check", write_board(tmp_path, "")).returncode == 1
+
+
+def test_org_check_ignores_criteria_mentioned_in_prose(tmp_path):
+    (tmp_path / "plan.org").write_text("- AC1 is delivered later\n")
+    assert run("org-check", write_board(tmp_path, "")).returncode == 0

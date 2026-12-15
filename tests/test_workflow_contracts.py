@@ -42,3 +42,37 @@ def test_create_skill_principles_rewritten():
     assert "**P9 — Single agent first**" in text
     p9 = text.split("**P9 — Single agent first**", 1)[1].split("\n", 1)[0]
     assert "won't fit one context" in p9 and "token cost" in p9
+
+
+# --- AC2, AC3 (D4, D10, D2): acceptance-criteria schemas -----------------------------
+
+
+def board_template(arch: str) -> str:
+    return arch.split("```org\n#+TITLE: Board:", 1)[1].split("```", 1)[0]
+
+
+def test_arch_board_template_carries_acs_and_defaults_to_afk():
+    template = board_template(read("skills/arch/SKILL.md"))
+    assert template.count(":ACS: AC") == 2
+    assert ":MODE: hitl" not in template
+    assert ":MODE: afk" in template
+
+
+def test_arch_plan_templates_number_their_criteria():
+    arch = read("skills/arch/SKILL.md")
+    assert "- [ ] AC1:" in arch and "- [ ] AC2:" in arch  # Feature plan
+    for section in ("### ML Experiment Plan", "### API QoL Plan", "### CI/CD Plan"):
+        body = arch.split(section, 1)[1].split("\n---\n", 1)[0]
+        assert "AC1" in body, section
+
+
+def test_arch_shows_traceability_table_and_escalates_open_decisions():
+    arch = read("skills/arch/SKILL.md")
+    assert "| AC | Slice | Test |" in arch
+    assert "@spec" in arch.split("## Gotchas", 1)[1].split("## Step 1", 1)[0]
+
+
+def test_review_writes_check_and_risk_keywords():
+    review = read("skills/review/SKILL.md")
+    for kw in ("RISK=", "RISK_REASON="):
+        assert kw in review, kw
