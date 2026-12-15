@@ -42,31 +42,18 @@ artifacts for detail.
 This skill spawns a `reviewer` subagent (Step 3, the branch pass by default, the slice pass for `@reviewer slice`). Never review with the model that
 implemented the code.
 
-Pick the reviewer model by pass and plane — pass it as the subagent's `model` on
-every call, never rely on the agent's default:
-
-| Pass   | Covers                                           | Company                      | Personal                    |
-|--------|--------------------------------------------------|------------------------------|-----------------------------|
-| Slice  | Every slice: diff plus that slice's criteria     | `claude-agent/sonnet#medium` | `opencode-go/glm-5.3-flash` |
-| Branch | Once per MR: cross-slice, risk, not-covered list | `claude-agent/sonnet#high`   | `opencode-go/glm-5.4#high`  |
-
-Fallbacks when the branch model is unavailable: `claude-agent/opus#high` (company),
-`opencode-go/kimi-k3.1-pro` (personal). Colleague MRs use the company branch pass.
-
-**Company code never goes to an `opencode-go` model.** It is company code when the
-work folder carries `#+TICKET:`, the branch holds a Jira key, or `origin` is the
-company GitLab; when unsure, use the company column. The company plane has one
-model family, so there the rule is "a different model", not "a different family".
-See global `AGENTS.md` → "Model routing".
-
+Pick the reviewer model by pass and plane from `~/.agents/partials/model-routing.md`
+(load it) — pass it as the subagent's `model` on every call, never rely on the
+agent's default.
 ---
 
 ## Colleague MR (`@review !<N>`)
 
 A teammate's MR skips Steps 1–6: no work folder, no stamp, no risk routing.
 
-1. Spawn `@reviewer !<N>` with `model: claude-agent/sonnet#high` (the company branch
-   pass — colleague code is company code), with the project rules from Step 2.
+1. Spawn `@reviewer !<N>` with the company branch model from
+   `~/.agents/partials/model-routing.md` (colleague code is company code), with the
+   project rules from Step 2.
 2. Write its `## MR comments` section, without that heading line, to
    `.agents/artifacts/mr-<N>/mr-comments.md` (run the `.agents/.gitignore` block in
    Step 6 first), and the full report beside it as `review.md`.
@@ -183,22 +170,11 @@ one long pass.
 
 ## Step 3b: Merge and Filter
 
-You, not the reviewer, decide which findings stand. On slice scope there is one
-pass, so skip the merge; the other steps still apply:
-
-1. **Merge** — combine the passes' findings; a finding two passes report at the same
-   `file:line` for the same reason is one finding at the higher severity.
-2. **Ground** — a Critical or Warning with no `evidence:` becomes a 🟢 `[Question]`
-   with `action: confirm-intent`.
-3. **Filter** — re-read each cited line and the caller or input its evidence names.
-   Drop the finding when the evidence does not hold (the line says something else,
-   the caller does not exist, the input cannot reach it). Keep a count:
-   `filtered: N dropped`.
-4. **Renumber** the survivors `F1..n` in the ranked order of the Output Format in
-   `~/.agents/partials/review-rules.md`, and rebuild the report in that format —
-   human findings, Not covered, Simplification and Praise when present, Summary,
-   `GATE:` line, then the closing
-   `## Machine` YAML block.
+You, not the reviewer, decide which findings stand. Apply the **Orchestrator Filter**
+from `~/.agents/partials/review-rules.md`. On slice scope there is one pass, so skip
+the merge; the other steps still apply. Renumber the survivors and rebuild the
+report in the Output Format — human findings, Not covered, Simplification and Praise
+when present, Summary, `GATE:` line, then the closing `## Machine` YAML block.
 
 ---
 

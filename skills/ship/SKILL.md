@@ -68,7 +68,7 @@ projects get a single MR at the end.
 ## Step 0: Prepare Branch (certified projects only)
 
 For certified projects, ensure the correct branch is checked out before running
-verification and review gates. After `@build`'s Step 13, HEAD may be on any slice
+verification and review gates. After `@build`'s Step 9, HEAD may be on any slice
 branch; this step normalizes to the epic branch so Steps 1-4 run deterministically.
 
 ```bash
@@ -130,7 +130,7 @@ working state), stop:
 
 ### 1a2. Reuse a Passing Stamp
 
-`@build` Step 14 (or `@review`) stamps the tree the full suite passed on. When the
+`@build` Step 10 (or `@review`) stamps the tree the full suite passed on. When the
 tree is unchanged, the checks already passed on exactly this code — skip to Step 2:
 
 ```bash

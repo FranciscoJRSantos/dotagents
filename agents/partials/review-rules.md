@@ -199,3 +199,22 @@ If any 🔴 Critical items appear:
 
 If zero 🔴 Critical items:
 **GATE: CLEARED — No critical issues found.**
+
+## Orchestrator Filter
+
+`@build` (Step 6, before relaying findings) and `@review` (Step 3b, before risk
+classification) decide which findings stand. The reviewer only reports.
+
+1. **Merge** — with several passes, a finding two passes report at the same
+   `file:line` for the same reason is one finding at the higher severity.
+2. **Ground** — a Critical or Warning with no `evidence:` becomes a 🟢 `[Question]`
+   with `action: confirm-intent`.
+3. **Does the evidence hold?** Re-read the cited line and the caller or input the
+   evidence names. Drop the finding when they do not say what it claims.
+4. **Does `verify:` fail on the unchanged code?** Run the `verify:` test or command
+   first, before any fix: one that already passes on the unchanged code proves the
+   finding a false positive — drop it.
+5. **Renumber** the survivors `F1..n` in the ranked order of Output Format, and
+   rebuild the report — human findings, Not covered, Simplification and Praise when
+   present, Summary, `GATE:` line, then the closing `## Machine` block. Keep the
+   count `filtered: N dropped`.

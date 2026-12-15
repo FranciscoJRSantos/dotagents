@@ -85,17 +85,18 @@ def section(text: str, heading: str) -> str:
     return text.split(heading, 1)[1].split("\n## ", 1)[0]
 
 
-def test_build_runs_affected_checks_per_slice_and_full_suite_only_when_fast():
-    build = read("skills/build/SKILL.md")
-    refactor = section(build, "## Step 8:")
+def test_builder_runs_affected_checks_per_slice_and_full_suite_only_when_fast():
+    builder = read("agents/slice-builder.md")
+    refactor = section(builder, "## Step 5: Refactor")
     assert "make check" not in refactor and "pytest 2>&1" not in refactor
-    checks = section(build, "## Step 9:")
-    for needle in ("--findRelatedTests", "testmon", "mirrored", "#+SUITE_SECONDS:", "180"):
+    checks = section(builder, "## Step 2: Affected tests") + section(builder, "## Step 6: Checks")
+    for needle in ("--findRelatedTests", "testmon", "mirrored", "SUITE_SECONDS", "180"):
         assert needle in checks, needle
+    assert "#+SUITE_SECONDS:" in section(read("skills/build/SKILL.md"), "## Step 4:")  # orchestrator records it
 
 
 def test_build_stamps_the_tree_once_and_bisects_late_failures():
-    final = section(read("skills/build/SKILL.md"), "## Step 14:")
+    final = section(read("skills/build/SKILL.md"), "## Step 10:")
     assert "checks-stamp write" in final
     assert "git bisect" in final and "--fixup" in final
 
@@ -126,11 +127,15 @@ ROUTING = {
 
 
 def test_build_and_review_route_reviewers_by_pass_and_plane():
+    routing = read("agents/partials/model-routing.md")
+    for model in ROUTING.values():
+        assert model in routing, model
+    assert "Company code never goes to an `opencode-go` model" in routing
     for rel in ("skills/build/SKILL.md", "skills/review/SKILL.md"):
-        routing = section(read(rel), "## Subagent Routing")
-        for model in ROUTING.values():
-            assert model in routing, (rel, model)
-        assert "company" in routing.lower() and "#+TICKET:" in routing
+        assert "model-routing.md" in section(read(rel), "## Subagent Routing"), rel
+        for name, model in ROUTING.items():
+            if name != "fallback-company":  # build names opus#high as the implementing model
+                assert model not in read(rel), (rel, model)
 
 
 def test_reviewer_default_model_is_company_safe():
@@ -168,8 +173,10 @@ def test_review_rules_output_is_human_findings_then_machine_block():
 def test_review_fans_out_branch_passes_and_filters():
     review = read("skills/review/SKILL.md")
     for needle in ("in parallel", "correctness and criteria", "specialist frames", "architecture and simplification",
-                   "## Step 3b: Merge and Filter", "re-read"):
+                   "## Step 3b: Merge and Filter", "Orchestrator Filter"):
         assert needle in review, needle
+    rules = read("agents/partials/review-rules.md")
+    assert "## Orchestrator Filter" in rules and "re-read" in rules
 
 
 def test_auto_pass_requires_checks_findings_and_class():
@@ -196,7 +203,69 @@ def test_reviewer_pr_mode_drafts_mr_comments_in_the_poster_format():
 def test_review_posts_colleague_threads_only_on_explicit_go():
     flow = read("skills/review/SKILL.md").split("## Colleague MR", 1)[1].split("\n## Step 1", 1)[0]
     assert "mr-comments.md" in flow and "mr-post-threads" in flow and "--dry-run" in flow
-    assert "question" in flow and "claude-agent/sonnet#high" in flow
+    assert "question" in flow and "model-routing.md" in flow
     posting = [i for i, l in enumerate(flow.splitlines()) if "bin/mr-post-threads" in l and "--dry-run" not in l]
     asked = [i for i, l in enumerate(flow.splitlines()) if "`question`" in l]
     assert posting and asked and asked[0] < posting[0]  # the real post only after the explicit go
+
+
+# --- AC10, AC11 (D9, D12, D2): orchestrator, slice-builder, quick lane ----------------
+
+REPORT = "DONE <sha> | checks pass | ACs: AC1→test_x"
+
+
+def frontmatter(rel: str) -> dict:
+    import yaml
+
+    return yaml.safe_load(read(rel).split("---\n", 2)[1])
+
+
+def test_slice_builder_agent_runs_the_tdd_loop_and_reports_the_fixed_line():
+    fm = frontmatter("agents/slice-builder.md")
+    assert fm["mode"] == "subagent" and "opencode-go/" not in fm["model"]
+    perms = {(p["action"], p["resource"]): p["effect"] for p in fm["permissions"]}
+    assert perms[("edit", "*")] == "allow" and perms[("subagent", "*")] == "deny"
+    body = read("agents/slice-builder.md")
+    steps = ["Explore", "Affected tests and criteria", "RED", "GREEN", "Refactor", "Checks", "Report"]
+    positions = [body.index(f"## Step {i}: {name}") for i, name in enumerate(steps, start=1)]
+    assert positions == sorted(positions)
+    for needle in (REPORT, "READY | checks pass", "BLOCKED", "slice-report", "Deviation Rules", "Authentication Gate",
+                   "--fixup", "ACs:"):
+        assert needle in body, needle
+
+
+def test_build_is_an_orchestrator_that_never_edits_code():
+    build = read("skills/build/SKILL.md")
+    assert "never edits code" in build
+    for gone in ("## Step 6: RED", "## Step 7: GREEN", "## Deviation Rules", "## Authentication Gate Protocol"):
+        assert gone not in build, gone
+    for needle in ("slice-builder", "sessionID", "slice-report", REPORT, "checks-stamp write",
+                   "only writer of `board.org`"):
+        assert needle in build, needle
+
+
+def test_build_pauses_hitl_slices_before_commit():
+    build = read("skills/build/SKILL.md")
+    hitl = [l for l in build.splitlines() if ":MODE: hitl" in l or "`hitl`" in l]
+    assert any("question" in l for l in hitl), "hitl pause goes through the question tool"
+
+
+def test_build_filters_findings_by_running_verify_on_unchanged_code():
+    build = read("skills/build/SKILL.md")
+    rules = read("agents/partials/review-rules.md")
+    assert "Orchestrator Filter" in build
+    assert "verify:" in rules and "unchanged code" in rules
+
+
+def test_quick_lane_writes_review_org_for_ship():
+    adhoc = read("skills/build/SKILL.md").split("## Ad-hoc Mode", 1)[1].split("\n## Step", 1)[0]
+    for needle in ("review.org", "REVIEWED_HEAD", "STATUS", "CHECKS", "RISK"):
+        assert needle in adhoc, needle
+
+
+def test_docs_describe_the_split():
+    for rel in ("AGENTS.md", "README.md"):
+        text = read(rel)
+        assert "slice-builder" in text, rel
+    agents = read("AGENTS.md").lower()
+    assert "opencode run" in agents and "child session" in agents
