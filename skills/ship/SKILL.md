@@ -128,6 +128,21 @@ working state), stop:
 > "The working tree is dirty. Commit the work first — `@build` in ad-hoc mode
 > does this — or commit by hand, then run `@ship` again."
 
+### 1a2. Reuse a Passing Stamp
+
+`@build` Step 14 (or `@review`) stamps the tree the full suite passed on. When the
+tree is unchanged, the checks already passed on exactly this code — skip to Step 2:
+
+```bash
+OUT=$(~/.agents/bin/artifact-dir "<slug from the invocation, or empty>" 2>/dev/null)
+DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
+[ -n "$DIR" ] && ~/.agents/bin/checks-stamp check "$DIR/board.org" "$DIR/review.org"
+```
+
+- **`MATCH`** — report `Checks: reused (tree <short hash> passed in @build/@review)`
+  and go to Step 2.
+- **`STALE`** or no folder — run Steps 1b–1d.
+
 ### 1b. Detect Makefile Targets
 
 ```bash

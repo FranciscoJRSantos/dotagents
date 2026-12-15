@@ -76,3 +76,38 @@ def test_review_writes_check_and_risk_keywords():
     review = read("skills/review/SKILL.md")
     for kw in ("RISK=", "RISK_REASON="):
         assert kw in review, kw
+
+
+# --- AC4, AC5 (D7): checks run once, stamped by tree hash ---------------------------
+
+
+def section(text: str, heading: str) -> str:
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def test_build_runs_affected_checks_per_slice_and_full_suite_only_when_fast():
+    build = read("skills/build/SKILL.md")
+    refactor = section(build, "## Step 8:")
+    assert "make check" not in refactor and "pytest 2>&1" not in refactor
+    checks = section(build, "## Step 9:")
+    for needle in ("--findRelatedTests", "testmon", "mirrored", "#+SUITE_SECONDS:", "180"):
+        assert needle in checks, needle
+
+
+def test_build_stamps_the_tree_once_and_bisects_late_failures():
+    final = section(read("skills/build/SKILL.md"), "## Step 14:")
+    assert "checks-stamp write" in final
+    assert "git bisect" in final and "--fixup" in final
+
+
+def test_review_reuses_a_matching_stamp_and_records_checks():
+    review = read("skills/review/SKILL.md")
+    assert "checks-stamp check" in review
+    assert 'CHECKS="$CHECKS"' in review
+    ticks = [l for l in review.splitlines() if "Checks: ✅" in l]
+    assert len(ticks) == 1 and "CHECKS=pass" in ticks[0]  # the rule, never a bare claim
+
+
+def test_ship_skips_checks_on_a_matching_stamp():
+    ship = section(read("skills/ship/SKILL.md"), "## Step 1:")
+    assert "checks-stamp check" in ship and "MATCH" in ship

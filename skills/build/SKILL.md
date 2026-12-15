@@ -529,38 +529,76 @@ With the test passing, refactor both test and production code:
 3. Align with project conventions from Step 4
 4. Check for edge cases that should be tested
 
-After refactoring, run the full suite to confirm no regressions:
-
-```bash
-# Run all tests (not just the new one) to check for regressions
-# Python
-uv run pytest 2>&1 | tail -10
-
-# TypeScript/JavaScript
-npx jest --passWithNoTests 2>&1 | tail -10
-
-# Ruby
-bundle exec rspec 2>&1 | tail -10
-```
-
-If any tests fail, revert the refactoring changes and try a more conservative approach.
-Record what changed (or "none") for the gate summary.
+Step 9 runs the checks once for both the new code and the refactor. If they fail
+because of the refactor, revert it and try a more conservative one. Record what
+changed (or "none") for the gate summary.
 
 ---
 
-## Step 9: Verify — Run Full Check Suite
+## Step 9: Checks — Changed Files and Affected Tests
 
-Run the full verification suite for the project:
+One check step per slice. Run lint and type-check on the files the slice changed,
+then the tests those files can affect — not the whole suite, which Step 14 runs
+once for the branch:
 
 ```bash
-# Detect and run verification
-make check 2>/dev/null || make test 2>/dev/null || echo "No check target found"
+CHANGED=$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u)
 ```
+
+Pass `$CHANGED` to tools one path per line (`printf '%s\n' "$CHANGED" | xargs -d '\n' …`),
+never unquoted, so a path with a space stays one path.
+
+Find the affected tests with the project's framework tool when it has one:
+
+| Stack  | Tool (only if already a dependency)            |
+|--------|------------------------------------------------|
+| JS/TS  | `npx jest --findRelatedTests <changed files>`  |
+| Python | `uv run pytest --testmon` (pytest-testmon)     |
+| Ruby   | Crystalball's predicted spec list              |
+
+Otherwise, select them by text search plus the mirrored test folder: the tests that
+mention a changed module's name, and the test file at the mirrored path
+(`src/pkg/mod.py` → `tests/pkg/test_mod.py`, `app/models/user.rb` →
+`spec/models/user_spec.rb`):
+
+```bash
+printf '%s\n' "$CHANGED" | while IFS= read -r f; do
+  name=$(basename "${f%.*}")
+  grep -rlw --include='test_*' --include='*_test.*' --include='*_spec.rb' --include='*.test.*' \
+    -- "$name" tests test spec __tests__ 2>/dev/null
+done | sort -u
+```
+
+A module named with a common word (`user`, `base`) selects most of the suite; that
+is the safe direction, so accept it.
+
+**Fast suites run whole.** The board records the full suite's wall time once, in
+`#+SUITE_SECONDS:`. When it is missing, time the full suite now and record it;
+when it is under 180, run the full suite every slice instead of the selection:
+
+```bash
+BOARD="$DIR/board.org"
+SUITE=$(~/.agents/bin/suite-cmd || true)   # empty when the project has no suite
+SUITE_SECONDS=$(sed -n 's/^#+SUITE_SECONDS:[[:space:]]*//p' "$BOARD" | head -1)
+if [ -z "$SUITE_SECONDS" ] && [ -n "$SUITE" ]; then
+  T0=$(date +%s)
+  if $SUITE; then
+    SUITE_SECONDS=$(( $(date +%s) - T0 ))
+    sed -i "1a #+SUITE_SECONDS: $SUITE_SECONDS" "$BOARD"   # line 1 is #+TITLE:
+    ~/.agents/bin/org-check "$BOARD"
+  fi
+fi
+```
+
+A failing timed run records nothing: fix it as a Step 9 failure, and the next
+slice times the suite again.
 
 Report results:
 - **All passing** — proceed to the inner review
 - **Failures in new code** — fix and re-run
 - **Pre-existing failures** — note as deferred items, proceed
+
+`# deferred: text-search test selection, adopt a framework tool per project if misses show up`
 
 ---
 
@@ -694,13 +732,37 @@ further change:
 
 1. Sync the final board state to `todowrite` via [Visual Progress Sync](#visual-progress-sync) — all slices should now be `completed` or `cancelled`.
 
-2. Run the full verification suite one final time:
+2. Run the full verification suite on the committed branch and stamp the tree it
+   passed on, so `@review` and `@ship` reuse the result instead of running it
+   again. For a slow suite this is the branch's only full run after the one timing
+   run:
 
 ```bash
-make check 2>/dev/null || make test 2>/dev/null || echo "No check target found"
+SUITE=$(~/.agents/bin/suite-cmd || true)
+TREE=$(~/.agents/bin/checks-stamp tree || true)   # empty on a dirty tree: commit first
+if [ -z "$SUITE" ]; then
+  echo "No suite found — leave the board unstamped; @review runs checks itself"
+elif [ -z "$TREE" ]; then
+  echo "Dirty tree — commit the stray change, then run this block again"
+elif $SUITE; then
+  ~/.agents/bin/checks-stamp write "$DIR/board.org" "$TREE"
+else
+  echo "FULL SUITE FAILED"
+fi
 ```
 
-2. Update `.agents/STATE.org` with the Step 12 block, `POSITION` set to `build — complete`
+   The tree is captured before the suite runs, and `write` stamps only if HEAD
+   still holds that exact tree, so a commit that lands in between is never
+   stamped. Never stash to get a clean tree: the suite would then have tested
+   code the stamp does not name.
+
+   **On a failure** that no slice's affected tests caught, find the slice that
+   introduced it with `git bisect` over the slice commits (good = the commit before
+   Slice 1, bad = HEAD, `git bisect run <failing test command>`), then fix it as a
+   correction to that slice — `git commit --fixup=<slice sha>` (Step 11) — and run
+   this step again until the stamp is written.
+
+3. Update `.agents/STATE.org` with the Step 12 block, `POSITION` set to `build — complete`
 
 Display completion message:
 

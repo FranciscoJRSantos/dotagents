@@ -31,8 +31,9 @@ artifacts for detail.
 
 - Full review report → artifact
 - Evidence format → conversation (when escalated)
-- Conversation: "Files: N | Risk: reason | Checks: ✅/❌" (when escalated)
-- Conversation: "Review auto-passed. Files: N. Checks: ✅" (when clear)
+- Conversation: "Files: N | Risk: reason | Checks: <pass|fail|not-run>" (when escalated)
+- Conversation: "Review auto-passed. Files: N. Checks: pass" (when clear)
+- Print `Checks: ✅` only when Step 1b set `CHECKS=pass` — never from memory or assumption
 
 ---
 
@@ -81,6 +82,30 @@ If the user did not specify a scope, use `branch`.
 
 ---
 
+## Step 1b: Checks — Reuse the Stamp or Run the Suite
+
+`@build` stamps the tree its full suite passed on (`#+CHECKS_PASSED_TREE:`). Reuse
+that result when the tree is unchanged; otherwise run the suite here:
+
+```bash
+TREE=$(~/.agents/bin/checks-stamp tree 2>/dev/null || true)   # empty on a dirty tree
+if [ -n "${ARTIFACT_DIR:-}" ] && ~/.agents/bin/checks-stamp check "$ARTIFACT_DIR/board.org" "$ARTIFACT_DIR/review.org"; then
+  CHECKS=pass                                   # MATCH: reuse, no run
+else
+  SUITE=$(~/.agents/bin/suite-cmd || true)
+  if [ -z "$SUITE" ]; then CHECKS=not-run
+  elif $SUITE; then CHECKS=pass
+  else CHECKS=fail
+  fi
+fi
+echo "CHECKS=$CHECKS"
+```
+
+`not-run` means the project has no suite `suite-cmd` recognises. A `fail` or
+`not-run` blocks auto-pass in Step 4.
+
+---
+
 ## Step 2: Load Project Review Rules
 
 ```bash
@@ -118,7 +143,7 @@ Load the risk classifier partial:
 cat ~/.agents/partials/risk-classifier.md 2>/dev/null
 ```
 
-**Pre-check:** If the reviewer's report has any Critical or Warning findings, skip classification and escalate immediately — the artifact will have `status: has-findings` and `@ship` will block regardless.
+**Pre-check:** If `CHECKS` is not `pass`, or the reviewer's report has any Critical or Warning findings, skip classification and escalate immediately — the artifact will have `status: has-findings` and `@ship` will block regardless.
 
 Otherwise, apply the classification logic from the partial:
 
@@ -138,7 +163,7 @@ Based on the classification:
 Show the evidence format in conversation:
 
 ```
-Files: <N> | Risk: <reason> | Checks: ✅/❌
+Files: <N> | Risk: <reason> | Checks: <CHECKS>
 ```
 
 Write the full review report to the artifact. The user can drill into the artifact
@@ -148,7 +173,7 @@ for detail.
 Show a one-liner in conversation:
 
 ```
-Review auto-passed. Files: <N>. Checks: ✅
+Review auto-passed. Files: <N>. Checks: pass
 ```
 
 Write the review report to the artifact regardless (it's the source of truth).
@@ -196,6 +221,7 @@ EOF
 ~/.agents/bin/md2org "$REPORT_MD" "$ARTIFACT_DIR/review.org" \
   REVIEWED_HEAD="$REVIEWED_HEAD" \
   STATUS="$STATUS" \
+  CHECKS="$CHECKS" \
   RISK="$RISK" \
   RISK_REASON="$RISK_REASON" && rm -f "$REPORT_MD"
 ```
@@ -204,7 +230,17 @@ EOF
 per Markdown leftover and keeps both files: fix the lines in `$REPORT_MD` and run it
 again.
 
-The resulting `review.org` has `#+REVIEWED_HEAD:`, `#+STATUS:`, `#+RISK:` and `#+RISK_REASON:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
+When checks passed on a clean tree, stamp the review with the tree captured in
+Step 1b, so `@ship` can reuse it. `write` refuses if a commit landed since Step 1b,
+and a dirty tree left `TREE` empty — both leave no stamp, which is correct:
+
+```bash
+if [ "$CHECKS" = pass ] && [ -n "$TREE" ] && [ -n "${ARTIFACT_DIR:-}" ]; then
+  ~/.agents/bin/checks-stamp write "$ARTIFACT_DIR/review.org" "$TREE"
+fi
+```
+
+The resulting `review.org` has `#+REVIEWED_HEAD:`, `#+STATUS:`, `#+CHECKS:`, `#+RISK:` and `#+RISK_REASON:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
 
 If `ARTIFACT_DIR` is not set (the argument was a scope, not a slug), derive the slug from the current branch name and write the review report to `.agents/artifacts/<slug>/review.org`, or abort if a slug cannot be derived.
 
