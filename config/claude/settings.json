@@ -134,8 +134,7 @@
   "disableWorkflows": true,
   "enabledPlugins": {
     "chrome-devtools-mcp@chrome-devtools-plugins": true,
-    "slack@anthropic-plugin-directory": true,
-    "toggl@anthropic-plugin-directory": true
+    "slack@anthropic-plugin-directory": true
   },
   "extraKnownMarketplaces": {
     "chrome-devtools-plugins": {
