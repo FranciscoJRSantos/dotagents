@@ -60,7 +60,7 @@ security hole or production failure.
 
 ### Placement
 
-List findings in the `## ✂ Simplification` section of the report, one line each in
+List findings in the `## Simplification` section of the report, one line each in
 the format above, each prefixed with its severity emoji, no snippets. Put
 `net: -<N> lines possible.` in the Summary. If there is nothing to cut, write
 `Lean already.` in the Summary and omit the section.

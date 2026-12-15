@@ -152,3 +152,32 @@ def test_review_rules_require_evidence_and_gate_nitpicks_on_linters():
     assert "evidence:" in rules and "fix:" in rules and "verify:" in rules
     assert "[Question]" in rules.split("evidence", 1)[1]
     assert "ruff" in rules and "rubocop" in rules
+
+
+# --- AC8 (D6, D8): branch passes, filter, auto-pass triple, report layout -----------
+
+
+def test_review_rules_output_is_human_findings_then_machine_block():
+    out = read("agents/partials/review-rules.md").split("## Output Format", 1)[1]  # last section
+    for needle in ("## Findings", "## Not covered", "## Machine", "evidence:"):
+        assert needle in out, needle
+    assert out.index("## Findings") < out.index("## Machine")
+    assert "<relevant snippet>" not in out and "🧑" not in out
+
+
+def test_review_fans_out_branch_passes_and_filters():
+    review = read("skills/review/SKILL.md")
+    for needle in ("in parallel", "correctness and criteria", "specialist frames", "architecture and simplification",
+                   "## Step 3b: Merge and Filter", "re-read"):
+        assert needle in review, needle
+
+
+def test_auto_pass_requires_checks_findings_and_class():
+    logic = section(read("agents/partials/risk-classifier.md"), "## Classification Logic")
+    assert "CHECKS=pass" in logic and "after the filter" in logic and "escalation class" in logic
+
+
+def test_ship_carries_risk_into_company_mrs():
+    template = read("skills/ship/templates/mr-description.md")
+    assert "## Review risk" in template and "Not covered" in template
+    assert "#+RISK_REASON:" in read("skills/ship/SKILL.md")

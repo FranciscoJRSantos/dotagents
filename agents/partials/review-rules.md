@@ -109,6 +109,7 @@ the tag says what kind of comment it is. Use only these tags:
 | `[Discussion]` | A design trade-off a human must decide; there is no fix to apply |
 | `[Nitpick]`    | Style or taste — always 🟢 Suggestion severity, never blocking |
 | `[Praise]`     | Something worth keeping (PR Review mode only)                 |
+| `[Architecture]` | A boundary or structure finding from the architecture frame |
 
 Prefer `[Question]` over a confident `[Issue]` when the finding depends on intent
 you cannot verify from the diff and its callers.
@@ -124,6 +125,7 @@ drops findings whose evidence does not hold, so cite what you actually read.
 
 ## Output Format
 
+The human reads the findings first and drills into the machine block only to act.
 Structure output as:
 
 ````
@@ -131,81 +133,66 @@ Structure output as:
 
 **Files changed:** X  |  **Additions:** +Y  |  **Deletions:** -Z
 
----
+## Findings
 
-## 🔴 Critical
-<Issues that are bugs, security vulnerabilities, or will cause production failures>
+1. 🔴 F1 [Issue] `path/to/file.py:42` — <one line: what is wrong and why it matters>. Evidence: <input, path or caller>.
+2. 🟡 F2 [Suggestion] `path/to/other.rb:7` — <one line>. Evidence: <…>.
+3. 🟢 F3 [Question] `path/to/x.ts:12` — <the question>.
 
-### <filename>
-- **[Tag] Line X**
-  🧑 <description and why it's a problem, written as a review comment to the author>
-  ```
-  <relevant snippet>
-  ```
-  🤖
-  ```yaml
-  file: <path>
-  line: <X>
-  severity: critical        # critical | warning | suggestion
-  tag: issue                # issue | suggestion | question | discussion | nitpick | praise
-  action: fix               # fix | confirm-intent | none
-  evidence: <the input, path or caller that triggers it — required for critical and warning>
-  fix: <the change to make, imperative, one or two sentences>
-  verify: <how to confirm the fix: a test to add or run, or a behaviour to check>
-  ```
+## Not covered
 
----
+- <criterion, caller or path that no test exercises — branch pass only>
 
-## 🟡 Warning
-<Code smells, error-prone patterns, missing error handling>
+## Simplification
 
----
+- <one-line yagni findings from ~/.agents/partials/yagni-rules.md, each with its severity emoji>
 
-## 🟢 Suggestion
-<Style improvements, minor refactors, readability>
+## Praise
 
----
+- <PR Review mode only: [Praise] findings worth keeping>
 
-## 🏛 Architecture
-<Only when the architecture frame ran — findings from ~/.agents/partials/architecture-rules.md, each in the finding format above>
+## Summary
 
----
+<2-3 sentences: what was done well, the most important issues, overall impression.
+Include `net: -N lines possible.` when the Simplification section exists.>
 
-## ✂ Simplification
-<Findings from ~/.agents/partials/yagni-rules.md, one line each, each prefixed with its severity emoji>
+**GATE: …**
 
----
+## Machine
 
-## 👍 Praise
-<PR Review mode only, when there is something worth keeping: [Praise] findings, 🧑 half only>
-
----
-
-## ✅ Summary
-<2-3 sentences: what was done well, most important issues, overall impression. Include `net: -N lines possible.` when the Simplification section exists.>
+```yaml
+findings:
+  - id: F1
+    file: <path>
+    line: <N>
+    severity: critical        # critical | warning | suggestion
+    tag: issue                # issue | suggestion | question | discussion | nitpick | architecture
+    action: fix               # fix | confirm-intent | none
+    evidence: <the input, path or caller that triggers it — required for critical and warning>
+    fix: <the change to make, imperative, one or two sentences>
+    verify: <how to confirm the fix: a test to add or run, or a behaviour to check>
+```
 ````
 
-Each finding has two halves, written once and kept together:
+**Findings** — one numbered line each, ranked: severity first (🔴 Critical, 🟡
+Warning, 🟢 Suggestion), then the file's risk class (escalation classes first, tests
+last). Each line carries its ID, tag, `file:line`, the problem in one sentence and,
+at critical or warning severity, its evidence. No code snippets: the reader opens
+the file. Architecture findings (when the architecture frame ran) go in the same
+list, tagged `[Architecture]`.
 
-- **🧑 human** — the comment as it would be posted on the MR: addressed to the
-  author, specific, explains why. For `[Question]` and `[Discussion]`, ask the
-  question or lay out the trade-off.
-- **🤖 agent** — a YAML block a fixing agent can act on without reading the 🧑
-  text. `action` is `fix` for `[Issue]`, `[Suggestion]` and `[Nitpick]`,
-  `confirm-intent` for `[Question]` and `[Discussion]` (the agent must ask a
-  human before editing), and `none` for `[Praise]`. `evidence` is required at
-  critical and warning severity (see Evidence). With `confirm-intent`,
-  `fix` names the change to make if the answer confirms the concern. Omit `fix`
-  and `verify` when `action` is `none`.
+**Machine** — the closing block, one entry per numbered finding with the same ID,
+so a fixing agent acts on it without reading the prose. `action` is `fix` for
+`[Issue]`, `[Suggestion]`, `[Nitpick]` and `[Architecture]`, and `confirm-intent` for
+`[Question]` and `[Discussion]` (ask a human before editing; `fix` names the change
+to make if the answer confirms the concern). `[Praise]` and Simplification lines
+have no machine entry.
 
-Simplification findings keep the one-line yagni format and have no 🧑/🤖 split —
-that line is already readable by both. `[Praise]` findings have only the 🧑 half.
+Critical and Warning items count toward the review status wherever they appear,
+including Architecture and Simplification. Only include sections that have content.
+Report what the code shows — do not soften findings.
 
-Critical and Warning items count toward the review status wherever they appear, including the Architecture and Simplification sections.
-
-Only include sections that have findings. Be specific: always include line numbers and code snippets for Critical and Warning items. Report what the code shows — do not soften findings.
-
-After the Summary section, close with exactly one of these lines:
+Close the human part with exactly one of these lines, before `## Machine`:
 
 If any 🔴 Critical items appear:
 **GATE: BLOCKED — Do not merge until Critical items are resolved.**

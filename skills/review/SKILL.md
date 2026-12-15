@@ -30,7 +30,7 @@ Write all detail to artifacts. The user reads conversation for decisions, drills
 artifacts for detail.
 
 - Full review report → artifact
-- Evidence format → conversation (when escalated)
+- Risk, files by risk and Not covered → conversation (when escalated)
 - Conversation: "Files: N | Risk: reason | Checks: <pass|fail|not-run>" (when escalated)
 - Conversation: "Review auto-passed. Files: N. Checks: pass" (when clear)
 - Print `Checks: ✅` only when Step 1b set `CHECKS=pass` — never from memory or assumption
@@ -129,20 +129,46 @@ shared `~/.agents/partials/review-rules.md`. The only template for this file is
 
 ---
 
-## Step 3: Spawn the Reviewer
+## Step 3: Spawn the Reviewer Passes
 
-Spawn the `reviewer` subagent with the scope named explicitly in the invocation —
-`@reviewer branch` (default) or `@reviewer slice` — and paste any project review
-rules from Step 2 into the prompt. Pass `ARTIFACT_DIR` when Step 1 resolved one:
+Every pass is a `reviewer` subagent with the model from Subagent Routing, the
+project review rules from Step 2 pasted into its prompt, and `ARTIFACT_DIR=$DIR`
+when Step 1 resolved a folder. The reviewer acquires the diff and the criteria
+itself; do not re-run the review in the main context.
 
-```
-ARTIFACT_DIR=$DIR
-```
+- **Slice scope** — one pass: `@reviewer slice`, correctness against the slice's
+  criteria plus the security frame when the diff touches it.
+- **Branch scope** — 2-3 focused `@reviewer branch` passes, spawned in parallel in
+  one message, each told to report only its focus:
+  1. **correctness and criteria** — every criterion delivered, logic and error paths,
+     plus the **Not covered** list;
+  2. **specialist frames** — only the frames the diff touches (security, logic, ML,
+     data engineering); skip this pass when it touches none;
+  3. **architecture and simplification** — the architecture and yagni partials.
 
-The reviewer reads `$ARTIFACT_DIR/plan.org` and `$ARTIFACT_DIR/board.org` for context when available, falls back to its own `artifact-dir` lookup, and skips plan context (never asks) when unresolved.
+Fewer instructions per pass keep each one sharp, and merged passes find more than
+one long pass.
 
-The reviewer acquires the diff itself and returns the review report, ending with
-the `GATE:` line. Do not re-run the review in the main context.
+---
+
+## Step 3b: Merge and Filter
+
+You, not the reviewer, decide which findings stand. On slice scope there is one
+pass, so skip the merge; the other steps still apply:
+
+1. **Merge** — combine the passes' findings; a finding two passes report at the same
+   `file:line` for the same reason is one finding at the higher severity.
+2. **Ground** — a Critical or Warning with no `evidence:` becomes a 🟢 `[Question]`
+   with `action: confirm-intent`.
+3. **Filter** — re-read each cited line and the caller or input its evidence names.
+   Drop the finding when the evidence does not hold (the line says something else,
+   the caller does not exist, the input cannot reach it). Keep a count:
+   `filtered: N dropped`.
+4. **Renumber** the survivors `F1..n` in the ranked order of the Output Format in
+   `~/.agents/partials/review-rules.md`, and rebuild the report in that format —
+   human findings, Not covered, Simplification and Praise when present, Summary,
+   `GATE:` line, then the closing
+   `## Machine` YAML block.
 
 ---
 
@@ -154,40 +180,39 @@ Load the risk classifier partial:
 cat ~/.agents/partials/risk-classifier.md 2>/dev/null
 ```
 
-**Pre-check:** If `CHECKS` is not `pass`, or the reviewer's report has any Critical or Warning findings, skip classification and escalate immediately — the artifact will have `status: has-findings` and `@ship` will block regardless.
+Auto-pass needs all three, using the filtered findings from Step 3b:
 
-Otherwise, apply the classification logic from the partial:
+1. `CHECKS=pass` (Step 1b);
+2. no Critical or Warning finding left after the filter;
+3. no escalation class or heuristic matched, after learned patterns from
+   `.agents/review.md` are applied (classification logic in the partial).
 
-1. **Check learned patterns** — if `.agents/review.md` has learned false positives,
-   check if any changed file matches
-2. **Check escalation classes** — auth, billing, schema, security, migrations, crypto
-3. **Check heuristics** — file count > 10 or changes span > 3 directories
-4. **Classify** — escalate or auto-pass
+Anything else escalates. Set `RISK` and a one-line `RISK_REASON` naming what
+decided it (the failing check, the finding ID, or the class and file).
 
 ---
 
 ## Step 5: Route the Output
 
-Based on the classification:
-
-**If escalated:**
-Show the evidence format in conversation:
-
-```
-Files: <N> | Risk: <reason> | Checks: <CHECKS>
-```
-
-Write the full review report to the artifact. The user can drill into the artifact
-for detail.
-
-**If auto-passed:**
-Show a one-liner in conversation:
+**Auto-pass** — one line in conversation, then write the artifact (Step 6):
 
 ```
 Review auto-passed. Files: <N>. Checks: pass
 ```
 
-Write the review report to the artifact regardless (it's the source of truth).
+**Escalated, personal work** — show the user, in this order, before any AI finding
+(findings shown first anchor the reader):
+
+```
+Files: <N> | Risk: <RISK_REASON> | Checks: <CHECKS>
+Files by risk: <escalation-class files first, tests last>
+Not covered: <the Not covered list>
+Findings: <count by severity> — see review.org
+```
+
+**Escalated, company work** (the work folder carries `#+TICKET:` or the branch
+holds a Jira key) — show the same one-liner; the team reviews the MR, so `@ship`
+writes `RISK_REASON` and the Not covered list into the MR description.
 
 ---
 
@@ -221,12 +246,12 @@ Derive the status from the reviewer's findings, and the risk from Step 4:
 
 ### With artifact folder
 
-When `ARTIFACT_DIR` is set, write the reviewer's Markdown report to a temp file and convert it with `md2org`:
+When `ARTIFACT_DIR` is set, write the Step 3b report to a temp file and convert it with `md2org`:
 
 ```bash
 REPORT_MD=$(mktemp --suffix=.md)
 cat > "$REPORT_MD" <<'EOF'
-[paste the reviewer's full Markdown report here]
+[paste the merged, filtered report from Step 3b here — human findings first, then ## Machine]
 EOF
 
 ~/.agents/bin/md2org "$REPORT_MD" "$ARTIFACT_DIR/review.org" \

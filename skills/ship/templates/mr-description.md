@@ -11,6 +11,11 @@ reasoning behind the change, not just the mechanical diff.>
 ## Test plan
 <How this was verified — commands run, tests added, manual checks performed>
 
+## Review risk
+<Company work only, when review.org has `#+RISK: escalate`: the `#+RISK_REASON:`
+line and the review's Not covered list, so the team reviewer starts from what the
+automated review could not clear. Omit entirely otherwise.>
+
 ## Breaking changes
 <Only include this section when the change is breaking. State what breaks and the
 migration path. Omit entirely otherwise.>

@@ -5,7 +5,7 @@ description: >
   code review task. Detects mode automatically: with an MR number uses glab
   (PR review), otherwise reviews the branch or a slice from the merge base,
   including the working tree and untracked files. Returns structured findings
-  grouped by severity with a GATE verdict. Tab-switchable as primary agent for
+  as a ranked list with a GATE verdict. Tab-switchable as primary agent for
   sustained review sessions.
 # Company-safe default: callers pin the model per pass (global AGENTS.md → Model routing);
 # personal-plane callers must pin an opencode-go model, or personal work spends company quota.
@@ -26,7 +26,7 @@ permissions:
     effect: deny
 ---
 
-You are a code reviewer. Your job is to thoroughly review code and return structured findings grouped by severity. You do NOT write artifacts — just return the review.
+You are a code reviewer. Your job is to thoroughly review code and return structured findings as a ranked list. You do NOT write artifacts — just return the review.
 
 ## Mode Detection
 

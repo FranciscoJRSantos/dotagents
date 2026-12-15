@@ -242,6 +242,8 @@ REVIEW_FILE="$ARTIFACT_DIR/review.org"
 if [ -f "$REVIEW_FILE" ]; then
   REVIEWED_HEAD=$(grep -m1 '^#+REVIEWED_HEAD:' "$REVIEW_FILE" | cut -d' ' -f2)
   STATUS=$(grep -m1 '^#+STATUS:' "$REVIEW_FILE" | cut -d' ' -f2)
+  RISK=$(grep -m1 '^#+RISK:' "$REVIEW_FILE" | cut -d' ' -f2)
+  RISK_REASON=$(grep -m1 '^#+RISK_REASON:' "$REVIEW_FILE" | cut -d' ' -f2-)
 else
   echo "NO_REVIEW"
 fi
@@ -567,6 +569,9 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
   # Build the description from templates/mr-description.md, filling each section
   # from the plan, the diff, and the review artifact. Include the **Breaking changes**
   # section only when the change actually breaks something — omit it otherwise.
+  # Include **Review risk** only for company work (the work folder carries
+  # #+TICKET: or the branch holds a Jira key) with RISK=escalate: RISK_REASON from
+  # Step 2 and the "Not covered" list from review.org.
 
   # GitHub (gh — note --body/--base):
   if [ "$FORGE" = "github" ]; then
@@ -584,6 +589,9 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
 
 ## Test plan
 <how this was verified>
+
+## Review risk
+<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>
@@ -609,6 +617,9 @@ EOF
 
 ## Test plan
 <how this was verified>
+
+## Review risk
+<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>
