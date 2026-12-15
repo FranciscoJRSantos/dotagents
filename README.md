@@ -43,7 +43,7 @@ Per-slice MRs created automatically when `.agents/project.yaml` contains `certif
 
 ```bash
 git clone <repo>
-make link   # stow skills, agents, plugins and bin/ into OpenCode, Claude Code and ~/.agents
+make link   # stow skills, agents, plugins, bin/ and harness config into OpenCode, Claude Code and ~/.agents
 ```
 
 `make link` regenerates the `stow/` packages (relative symlinks into the repo
@@ -149,7 +149,7 @@ it up, and edits apply without a second step.
 
 | Command             | What it does                                                                                   |
 |---------------------|------------------------------------------------------------------------------------------------|
-| `make link`         | Regenerate `stow/`, build the Claude variants, stow skills + agents + plugins + bin + global rules |
+| `make link`         | Regenerate `stow/`, build the Claude variants, stow skills + agents + plugins + bin + config + global rules |
 | `make link DRY_RUN=1` | Preview the migration and stow commands (`stow/` and `build/` are still regenerated)                                   |
 | `make build-claude` | Generate the Claude Code agent variants into `build/claude-agents/`                            |
 | `make lint-links`   | Fail when a link under `stow/` does not resolve                                                |

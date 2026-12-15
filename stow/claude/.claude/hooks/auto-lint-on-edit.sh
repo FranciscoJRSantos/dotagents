@@ -1,0 +1,1 @@
+../../../../config/claude/hooks/auto-lint-on-edit.sh

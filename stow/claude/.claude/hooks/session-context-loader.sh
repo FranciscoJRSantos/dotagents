@@ -1,0 +1,1 @@
+../../../../config/claude/hooks/session-context-loader.sh

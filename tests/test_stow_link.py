@@ -13,7 +13,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = ["Makefile", "scripts", "skills", "agents", "plugins", "bin", "global"]
+SOURCES = [
+    "Makefile",
+    "scripts",
+    "skills",
+    "agents",
+    "plugins",
+    "bin",
+    "config",
+    "global",
+]
 SKIP = shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".pytest_cache")
 
 
@@ -112,6 +121,15 @@ def test_link_replaces_deploy_with_resolving_symlinks(env):
     assert (oc / "AGENTS.md").resolve() == (repo / "global/AGENTS.md").resolve()
     assert (ag / "bin/slug").resolve() == (repo / "bin/slug").resolve()
     assert (ag / "partials").resolve() == (repo / "agents/partials").resolve()
+    assert (oc / "opencode.json").resolve() == (
+        repo / "config/opencode/opencode.json"
+    ).resolve()
+    assert (cl / "settings.json").resolve() == (
+        repo / "config/claude/settings.json"
+    ).resolve()
+    assert (cl / "hooks/auto-lint-on-edit.sh").resolve() == (
+        repo / "config/claude/hooks/auto-lint-on-edit.sh"
+    ).resolve()
 
     # real directories are kept (no folding), so harness-owned entries stay out of the repo
     for d in (oc / "skills", cl / "skills", oc / "agents", cl / "agents", ag / "bin"):

@@ -1,0 +1,1 @@
+../../../../config/claude/hooks/post-compact-todo-restore.sh

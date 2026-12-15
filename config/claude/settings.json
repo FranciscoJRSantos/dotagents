@@ -1,0 +1,159 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:pytorch-tabular.readthedocs.io)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(make lint:*)",
+      "Bash(make type_check)",
+      "Bash(syft version:*)",
+      "Bash(grant version:*)",
+      "Bash(syft scan:*)",
+      "Bash(docker image:*)",
+      "Bash(docker run:*)",
+      "Bash(.venv/bin/python -m pytest tests/ -x -q)",
+      "Bash(uv run python -c \":*)",
+      "Bash(uv run:*)",
+      "mcp__wandb__query_wandb_tool",
+      "Bash(python3 -c \":*)",
+      "Bash(make lint_fix)",
+      "Bash(python:*)",
+      "Bash(find /home/francisco.santos/Documents/projects/AIH/aih-confidence/aih_confidence/shared -name *.json)",
+      "Bash(make test:*)",
+      "Bash(grep -v \"^\\\\s*$\")",
+      "Bash(git stash:*)",
+      "Bash(git -C /home/francisco.santos/Documents/projects/AIH/aih-confidence diff --cached -- .gitlab-ci.yml)",
+      "Bash(git -C /home/francisco.santos/Documents/projects/AIH/aih-confidence diff --cached)",
+      "Bash(git -C /home/francisco.santos/Documents/projects/AIH/aih-confidence status)",
+      "Bash(grant check:*)",
+      "Bash(grant config:*)",
+      "Bash(grant --help)",
+      "Bash(grype:*)",
+      "WebSearch",
+      "WebFetch(domain:aws.amazon.com)",
+      "WebFetch(domain:aws.github.io)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:edu.chainguard.dev)",
+      "Bash(git fetch:*)",
+      "WebFetch(domain:docs.astral.sh)",
+      "Bash(uv pip:*)",
+      "Bash(grep -E ^[a-zA-Z_-]+: /home/francisco.santos/Documents/projects/AIH/aih-confidence/Makefile)",
+      "Bash(make precommit:*)",
+      "Bash(glab mr:*)",
+      "Bash(wandb status:*)",
+      "Bash(python3:*)",
+      "Bash(2)",
+      "Bash(echo \"exit: $?\")",
+      "WebFetch(domain:docs.wandb.ai)",
+      "Bash(grep -E ^[a-zA-Z_-]+: Makefile)",
+      "Bash(head -30 echo --- grep -rn \"SWEEP_ID\\\\|sweep_id\" /home/francisco.santos/Documents/projects/AIH/aih-confidence/.venv/lib/python3.12/site-packages/wandb/sdk/lib/runid.py)",
+      "Bash(head -30 echo --- grep -n \"WANDB_SWEEP_ID\\\\|sweep_id\" /home/francisco.santos/Documents/projects/AIH/aih-confidence/.venv/lib/python3.12/site-packages/wandb/sdk/wandb_setup.py)",
+      "Bash(head -20 echo --- python3 -c \"import wandb; print\\(dir\\(wandb\\)\\)\")",
+      "WebFetch(domain:wandb.ai)",
+      "Bash(find:*)",
+      "Bash(aws s3 ls:*)"
+    ],
+    "defaultMode": "auto"
+  },
+  "model": "opus",
+  "disableClaudeAiConnectors": true,
+  "skillOverrides": {
+    "gitlab": "off",
+    "branch": "off",
+    "new-memory": "off",
+    "experiment-review": "off",
+    "insight": "off",
+    "test": "off",
+    "create-skill": "off",
+    "update-skill": "off",
+    "forget": "off",
+    "memories": "off",
+    "recall": "off",
+    "recall-session": "off",
+    "debt-ledger": "off",
+    "report": "off",
+    "experiment": "off",
+    "hotfix": "off",
+    "standup": "off",
+    "status": "off",
+    "tidy": "off",
+    "adr": "off"
+  },
+  "disableBundledSkills": true,
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/compaction-todo-preserver.sh",
+            "statusMessage": "Preserving TODO state before compaction"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/post-compact-todo-restore.sh",
+            "statusMessage": "Restoring TODO state after compaction"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/auto-lint-on-edit.sh",
+            "if": "Write(*.ts)|Write(*.js)|Write(*.tsx)|Write(*.jsx)",
+            "statusMessage": "Running lint on edited file"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/session-context-loader.sh",
+            "statusMessage": "Loading session context"
+          }
+        ]
+      }
+    ]
+  },
+  "disableRemoteControl": true,
+  "disableWorkflows": true,
+  "enabledPlugins": {
+    "chrome-devtools-mcp@chrome-devtools-plugins": true,
+    "slack@anthropic-plugin-directory": true,
+    "toggl@anthropic-plugin-directory": true
+  },
+  "extraKnownMarketplaces": {
+    "chrome-devtools-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "ChromeDevTools/chrome-devtools-mcp"
+      }
+    }
+  },
+  "effortLevel": "high",
+  "tui": "fullscreen",
+  "voice": {
+    "enabled": true,
+    "mode": "hold"
+  },
+  "skipWorkflowUsageWarning": true,
+  "preferredNotifChannel": "auto",
+  "voiceEnabled": true,
+  "theme": "auto",
+  "outputStyle": "Concise"
+}
