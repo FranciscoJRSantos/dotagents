@@ -61,6 +61,36 @@ See global `AGENTS.md` → "Model routing".
 
 ---
 
+## Colleague MR (`@review !<N>`)
+
+A teammate's MR skips Steps 1–6: no work folder, no stamp, no risk routing.
+
+1. Spawn `@reviewer !<N>` with `model: claude-agent/sonnet#high` (the company branch
+   pass — colleague code is company code), with the project rules from Step 2.
+2. Write its `## MR comments` section, without that heading line, to
+   `.agents/artifacts/mr-<N>/mr-comments.md` (run the `.agents/.gitignore` block in
+   Step 6 first), and the full report beside it as `review.md`.
+3. Show the user the preamble (files by risk, Not covered) and the comment count,
+   then let them edit the file. Never post on your own reading of it.
+4. Preview the placement — which comments land inline and which fall back to
+   general threads:
+
+   ```bash
+   ~/.agents/bin/mr-post-threads <N> --file .agents/artifacts/mr-<N>/mr-comments.md --dry-run
+   ```
+
+5. Ask with the `question` tool: "Post these <K> comments to !<N>?" — options
+   *Post*, *Edit more*, *Don't post*. Only an explicit *Post* goes on.
+6. Post, show the thread URLs, then archive the folder — only after a clean post
+   (a re-run skips what already landed):
+
+   ```bash
+   ~/.agents/bin/mr-post-threads <N> --file .agents/artifacts/mr-<N>/mr-comments.md &&
+     mkdir -p .agents/archive && mv .agents/artifacts/mr-<N> .agents/archive/
+   ```
+
+---
+
 ## Step 1: Resolve the Work Folder
 
 The invocation argument (`@review <arg>`) is a **slug** when `.agents/{artifacts,archive}/<arg>` exists, otherwise it is a **scope** (commit, branch, or MR). Resolve the folder first:

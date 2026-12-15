@@ -181,3 +181,22 @@ def test_ship_carries_risk_into_company_mrs():
     template = read("skills/ship/templates/mr-description.md")
     assert "## Review risk" in template and "Not covered" in template
     assert "#+RISK_REASON:" in read("skills/ship/SKILL.md")
+
+
+# --- AC9 (D8): colleague MR comments --------------------------------------------------
+
+
+def test_reviewer_pr_mode_drafts_mr_comments_in_the_poster_format():
+    pr = read("agents/reviewer.md").split("## PR Review Mode", 1)[1].split("## Self-Review Mode", 1)[0]
+    assert "## MR comments" in pr
+    for needle in ("<path>:<line> new", "old", "## general", "Not covered"):
+        assert needle in pr, needle
+
+
+def test_review_posts_colleague_threads_only_on_explicit_go():
+    flow = read("skills/review/SKILL.md").split("## Colleague MR", 1)[1].split("\n## Step 1", 1)[0]
+    assert "mr-comments.md" in flow and "mr-post-threads" in flow and "--dry-run" in flow
+    assert "question" in flow and "claude-agent/sonnet#high" in flow
+    posting = [i for i, l in enumerate(flow.splitlines()) if "bin/mr-post-threads" in l and "--dry-run" not in l]
+    asked = [i for i, l in enumerate(flow.splitlines()) if "`question`" in l]
+    assert posting and asked and asked[0] < posting[0]  # the real post only after the explicit go

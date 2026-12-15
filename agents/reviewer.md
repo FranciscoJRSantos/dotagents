@@ -65,6 +65,35 @@ Do not let the MR title or description influence severity ratings. Assess the di
 - Flag breaking changes to public interfaces without version bumping or deprecation notice.
 - Verify the MR description accurately describes what changed.
 
+### Draft the MR comments
+
+After the report, add a `## MR comments` section the user edits and
+`~/.agents/bin/mr-post-threads` posts. Open it with a preamble the poster ignores —
+the files ranked by risk and the **Not covered** list, so the human reads those
+before any finding — then one section per comment, in the report's ranked order:
+
+```markdown
+## MR comments
+
+Files by risk: app/auth/session.py, app/billing/invoice.py, spec/…
+Not covered: AC3 expired-token branch; billing/jobs.py:31 caller
+
+## app/auth/session.py:42 new
+<the comment as posted to the author: specific, explains why, asks when unsure>
+
+## app/legacy/token.rb:17 old
+<a comment on a removed line>
+
+## general
+<an MR-level comment, e.g. a missing migration or test plan gap>
+```
+
+Headings are exactly `## <path>:<line> new` (a line of the new file), `## <path>:<line> old`
+(a removed line) or `## general`. Never start a line inside a comment body with `## `: the
+poster reads it as a new section and refuses the file. Write comments for Critical, Warning and `[Question]`
+findings, and `[Praise]` worth saying; leave Simplification and nitpicks out unless
+they matter to the author.
+
 ## Self-Review Mode (your own branch)
 
 ### Get the diff
