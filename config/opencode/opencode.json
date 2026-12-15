@@ -330,6 +330,9 @@
     },
     "opencode-memory-dream": {
       "model": "opencode-go/deepseek-v4.1-flash"
+    },
+    "explore": {
+      "model": "opencode-go/deepseek-v4.1-flash#low"
     }
   },
   "plugins": [
