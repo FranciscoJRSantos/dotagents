@@ -70,7 +70,7 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 | `@build`        | `@build`                              | Autonomous slice-by-slice TDD with per-slice commits (ad-hoc mode without a plan) |
 | `@review`       | `@review`                             | Risk-routed code review vs main (HITL point in factory model)             |
 | `@ship`         | `@ship`                               | Checks → fresh-review gate → autosquash → push → MR; archive work folder last |
-| `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using research-backed checklist   |
+| `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using six principles as a checklist |
 | `@handoff`      | `@handoff [focus]`                    | Compact the session into a handoff doc + sync STATE.org for the next agent |
 | `@log-hours`    | `@log-hours [YYYY-MM-DD \| yesterday]` | Draft a day's Toggl entries from history + sessions; write on approval    |
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |

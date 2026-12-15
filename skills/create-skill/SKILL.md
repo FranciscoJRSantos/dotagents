@@ -1,8 +1,8 @@
 ---
 name: create-skill
 description: >
-  Guide the creation of a new skill or agent using the 6 research-backed OpenCode
-  principles as a quality checklist. Produces a ready-to-lint SKILL.md or agent .md
+  Guide the creation of a new OpenCode skill or agent using six principles as a
+  quality checklist. Produces a ready-to-lint SKILL.md or agent .md
   file. Use this skill whenever the user says "create a skill", "new skill", "add an
   agent", "build a slash command", "@create-skill", or wants to author a new workflow
   extension for this repo.
@@ -12,8 +12,8 @@ description: >
 # Create-Skill Skill
 
 Guides the design and creation of a new skill (invoked with `@<skill-id>`) or agent
-(isolated subagent) from scratch, applying 6 research-backed principles as a checklist before
-producing the draft. Nothing is written until the user explicitly approves.
+(isolated subagent) from scratch, applying six principles as a checklist before producing
+the draft. Nothing is written until the user explicitly approves.
 
 ---
 
@@ -27,9 +27,9 @@ producing the draft. Nothing is written until the user explicitly approves.
 - Never embed vocabulary routing frames in skills BECAUSE skills run in the main
   conversation and should stay thin; only agents need specialist frames since they
   are purpose-built for isolated analysis.
-- Never suggest multi-agent designs without first applying the 45% threshold test
-  BECAUSE single-agent approaches are cheaper, simpler, and usually sufficient — only
-  add agents when a single agent clearly cannot reach 45% of optimal quality.
+- Never suggest a multi-agent design without naming the input that won't fit one
+  context or the parts that run independently BECAUSE a single agent is cheaper and
+  simpler, and every extra agent repeats the shared context at its own token cost.
 - Always place the Gotchas section before Step 1 BECAUSE context at the start of a
   skill/agent is weighted more heavily by the model than context buried mid-document
   (U-shaped attention curve — Principle 2).
@@ -74,17 +74,17 @@ callouts (`> ⚠️ P2: ...`) in the draft rather than blocking questions.
 |-----------|----------------|
 | **P1 — Hardening** | Any step that asks the model to "format X as YAML" or "render Y as markdown" should instead provide a bash heredoc or template. Fuzzy formatting steps → deterministic bash. |
 | **P2 — Context hygiene** | Keep numbered steps ≤ 15. Place critical information (Gotchas, key constraints) before Step 1, not buried mid-document. Note `/clear` boundaries if the skill produces a handoff to another skill. |
-| **P5 — Institutional memory** | Gotchas must be in `Always/Never [action] BECAUSE [reason]` format. Rewrite any bare directives that lack a BECAUSE clause. |
-| **P6 — Vocabulary routing** | **Agents only** — if the agent reviews/analyzes a domain (security, logic, ML metrics, CI/CD, etc.), add a specialist frame with 5–10 named anti-patterns and detection signals. Persona must be ≤ 50 tokens, no flattery, real job title. |
+| **P5 — Institutional memory** | Gotchas use `Always/Never [action] BECAUSE [reason]` so the next maintainer knows why the rule exists, and each pairs with a checkable command or a concrete example (e.g. `make lint-skills`, a sample output line) so the model can tell when it complies. Rewrite bare directives that lack either. |
+| **P6 — Specialist frame** | **Agents only** — if the agent reviews or analyses a domain (security, logic, ML metrics, CI/CD, etc.), add named anti-patterns, each with the detection signal that finds it, and require every finding to cite `file:line`. A one-line role is optional; never present a persona as a way to raise accuracy — the anti-patterns and signals do the work. |
 | **P8 — Human gate** | Place an explicit confirmation step before every file write or external API call. For agents, close with `GATE: BLOCKED` or `GATE: CLEARED`. |
-| **P9 — Token economy** | Is this genuinely a single-agent task? If the user described multi-agent orchestration, apply the 45% threshold test: ask "Can a single agent reach >45% of optimal here?" If yes, collapse to single agent and explain why in the draft. Cap teams at 3–5 agents maximum if multi-agent is truly necessary. |
+| **P9 — Single agent first** | Start with one agent. Add agents only when the input won't fit one context or the work splits into independent parts; name which of the two applies and estimate the token cost of each extra agent in the draft. Otherwise collapse to one agent and say why. |
 
 ---
 
 ## Step 4: Draft the File
 
-Generate the complete file content using the appropriate template below. Apply all
-P1–P9 checks from Step 3 before finalising.
+Generate the complete file content using the appropriate template below. Apply the six
+principle checks from Step 3 before finalising.
 
 ### Skill template
 
@@ -150,7 +150,7 @@ permissions:
 
 # <Name>
 
-You are a <role — real job title, ≤ 50 tokens, no flattery>. Your job is to <task>.
+<Optional one-line role, e.g. "You review Rails migrations."> Your job is to <task>.
 
 ---
 
@@ -169,6 +169,8 @@ Apply the frame only when the diff or artifact touches [relevant area].
 **Named anti-patterns to detect:**
 1. **<Pattern name>** — <detection signal> → <severity>
 2. ...
+
+Every finding cites `file:line`.
 
 ---
 
