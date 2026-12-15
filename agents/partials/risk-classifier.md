@@ -87,20 +87,21 @@ Load learned patterns on every `@review` invocation and apply them before static
 
 ---
 
-## Evidence Format
+## Escalated Conversation
 
-When risk is escalated, show the user a one-liner in conversation:
+When risk is escalated, the conversation opens with this one-liner; `@review` Step 5
+owns the full escalated layout (files by risk and Not covered before any finding):
 
 ```
-Files: <N> | Risk: <reason> | Checks: ✅/<span style="color:red">❌</span>
+Files: <N> | Risk: <reason> | Checks: <pass|fail|not-run>
 ```
 
 Examples:
 
 ```
-Files: 3 | Risk: auth module changed (session.py) | Checks: ✅
-Files: 1 | Risk: schema migration (add_column) | Checks: ✅
-Files: 5 | Risk: billing logic + external API | Checks: ❌ (test failures)
+Files: 3 | Risk: auth module changed (session.py) | Checks: pass
+Files: 1 | Risk: schema migration (add_column) | Checks: pass
+Files: 5 | Risk: billing logic + external API | Checks: fail
 ```
 
 The full review report goes to the artifact. Conversation is routing only.
@@ -109,19 +110,24 @@ The full review report goes to the artifact. Conversation is routing only.
 
 ## Classification Logic
 
-After the reviewer runs, classify the diff:
+After the reviewer passes return and `@review` has filtered them (Step 3b),
+auto-pass only when all three hold:
 
-1. **Check learned patterns** — if any file matches a learned false positive, skip escalation
-2. **Check escalation classes** — if any file matches an escalation class, escalate
-3. **Check heuristics** — if file count > 10 or changes span > 3 directories, escalate
-4. **Otherwise** — auto-pass
+1. **Checks pass** — `CHECKS=pass`, reused from the stamp or run by `@review`.
+2. **No Critical or Warning after the filter** — findings whose evidence did not hold
+   are already gone; ungrounded ones are already `[Question]`.
+3. **No escalation class** — in order:
+   1. **Learned patterns** — a file matching a learned false positive does not count;
+   2. **Escalation classes** — any file in an escalation class above escalates;
+   3. **Heuristics** — file count > 10 or changes spanning > 3 directories escalate.
 
-Output the evidence format when escalating. Auto-pass when clear.
+Otherwise escalate, and name the deciding check, finding or class in
+`RISK_REASON`.
 
 ---
 
 ## Integration with @review
 
 The `@review` skill loads this partial and applies the classification after the reviewer
-returns findings. The reviewer always runs; the classifier decides whether to show the
-user the full report or just the evidence format.
+passes return and Step 3b has filtered them. The reviewer always runs; the classifier
+decides whether the user sees the escalated layout or a one-line auto-pass.

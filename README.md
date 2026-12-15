@@ -67,10 +67,10 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 |-----------------|---------------------------------------|---------------------------------------------------------------------------|
 | `@spec`         | `@spec [topic]`                       | Stress-test a design through adversarial decision-tree conversation       |
 | `@arch`         | `@arch TICKET`                        | Generate type-aware implementation plan → Jira comment                    |
-| `@build`        | `@build`                              | Autonomous slice-by-slice TDD with per-slice commits (ad-hoc mode without a plan) |
+| `@build`        | `@build`                              | Orchestrates slice-by-slice TDD via `slice-builder` children, one reviewed commit each (ad-hoc Quick lane without a plan) |
 | `@review`       | `@review`                             | Risk-routed code review vs main (HITL point in factory model)             |
 | `@ship`         | `@ship`                               | Checks → fresh-review gate → autosquash → push → MR; archive work folder last |
-| `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using research-backed checklist   |
+| `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using six principles as a checklist |
 | `@handoff`      | `@handoff [focus]`                    | Compact the session into a handoff doc + sync STATE.org for the next agent |
 | `@log-hours`    | `@log-hours [YYYY-MM-DD \| yesterday]` | Draft a day's Toggl entries from history + sessions; write on approval    |
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |
@@ -86,6 +86,7 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 | Agent                 | Trigger                                         | Purpose                                                     | Mode     |
 |-----------------------|-------------------------------------------------|-------------------------------------------------------------|----------|
 | `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | all      |
+| `slice-builder`       | `@build`                                        | Implements one slice test-first; commits on `@build`'s word | subagent |
 | `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.org`   | subagent |
 | `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.org` with confidence | subagent |
 | `standup`             | 07:00 weekday `opencode run` session            | Unattended `@standup` on `llamared/qwen4-35b-a3b`           | subagent |

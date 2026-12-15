@@ -1,80 +1,130 @@
 ---
 name: build
 description: >
-  Autonomous vertical-slice implementation. Reads plan.org and board.org from the
-  work's .agents/artifacts/<slug>/ folder to determine which slice to implement.
-  Each slice crosses all layers (data → pure → edge → UI → integration), follows
-  Red-Green-Refactor, passes an inner review, and ends in its own commit. All
-  slices run AFK — no per-slice human gates. The agent runs end-to-end autonomously.
-  Works from a plan, or in ad-hoc mode with no plan as a single reviewed slice. Use
-  this skill whenever the user says "implement", "start coding", "proceed with
-  implementation", "@build", or wants to begin implementation.
+  Orchestrates vertical-slice implementation. Reads plan.org and board.org from the
+  work's .agents/artifacts/<slug>/ folder, spawns a slice-builder child per slice
+  (test-first), reviews it with a reviewer child, filters the findings, relays them
+  back, and records each commit on the board. Never edits code. Pauses only on
+  hitl slices. Works from a plan, or in ad-hoc mode (the Quick lane) as one reviewed
+  slice that @ship can ship directly. Use this skill whenever the user says
+  "implement", "start coding", "proceed with implementation", "@build", or wants to
+  begin implementation.
   Entry point: @build [slug]
 ---
 
 # Build Skill
 
-Autonomous implementation one vertical slice at a time using the work's `board.org` as
-the source of truth. Each slice delivers something testable, crosses all layers,
-passes an inner `reviewer` pass, and is committed on its own. TDD is built into the
-loop (Red → Green → Refactor). Each slice's Org TODO keyword (`TODO`, `DOING`,
-`DONE`, `SKIPPED`) and its `:COMMIT:` property are the only state between slices, so
-`/clear` never loses the resume point.
+`@build` is the orchestrator: it picks the slice, spawns a `slice-builder` child
+session that implements it test-first, spawns a `reviewer` child on the result,
+filters the findings, relays them to the same builder by `sessionID`, and records
+the commit. It never edits code. During a build it is the only writer of `board.org`
+and `.agents/STATE.org` — the builder never writes either, and `@handoff` and
+`@assess` also sync `STATE.org`; each slice's Org TODO keyword (`TODO`, `DOING`,
+`DONE`, `SKIPPED`) and `:COMMIT:` are the resume point, so `/clear` never loses it.
 
-**All slices are AFK** — no per-slice human gates. The agent runs end-to-end,
-committing each slice autonomously. The only HITL point is `@review` at the end,
-where risk classification determines whether human review is needed.
+Slices run unattended unless the board marks them `:MODE: hitl`; those pause before
+the commit for the user. The full-branch human gate is `@review`.
 
-With no work folder, it runs in **ad-hoc mode**: one goal, one acceptance
-criterion, one reviewed commit. The baseline — tests, inner review, real commit —
-is the same; only the plan is skipped.
+With no work folder, it runs in **ad-hoc mode**, the Quick lane: one goal, one
+criterion, one reviewed commit, and a `review.org` so `@ship` can follow directly.
+
+Where work runs: interactive judgment (picking, filtering, approvals) stays in this
+session; each slice builder and each reviewer pass is a child session (model pinned
+per call, resumable by `sessionID`, nesting depth 1 — children spawn nothing).
 
 ---
 
 ## Conversation Density
 
 **Conversation is routing only.** Keep conversation output to 1-3 lines per slice.
-Write all detail to artifacts. The user reads conversation for decisions, drills into
-artifacts for detail.
+Write all detail to artifacts.
 
-- Slice progress → artifact (board.org)
-- TDD details → artifact
+- Slice progress → `board.org`; decisions → `STATE.org`
 - Conversation: "Slice 1/N → commit abc1234 → next"
 
 ---
 
 ## Subagent Routing
 
-This skill spawns a `reviewer` subagent (Step 10). The reviewer **must use a different model family** than the orchestrator — never review with the same model that implemented the code.
+This skill spawns two kinds of child session:
 
-**Required:** Spawn the reviewer with explicit model:
-```
-model: opencode-go/glm-5.3-flash
-```
+- **`slice-builder`** (Step 4) — the implementing model, pinned per call: the
+  session's own model (`claude-agent/opus#high` on the company plane, `#medium` for
+  mechanical, well-specified slices); for personal work, the personal plane's
+  implementing model. Company code never goes to an `opencode-go` model.
+- **`reviewer`** (Step 5, the slice pass) — never the model that implemented the code.
 
-This keeps review independent (different family = independent signal) and off the company quota. See global `AGENTS.md` → "Model routing" for the canonical table.
-
+Pick the reviewer model from `~/.agents/partials/model-routing.md` (load it) — the
+slice pass row for Step 5, company column for company code. Colleague MRs use the
+company branch pass.
 ---
 
 ## Gotchas
 
-- Never skip the quality gate (Step 4). If the target language has no test framework or
-  type checker, install or configure one before writing any production code.
-- When exploring the module before the Red phase, read the relevant files directly. One focused exploration pass per slice.
-- `board.org` is the resume point. A `/clear` after a slice is recommended
-  for context hygiene; AFK slices can chain in one session.
-- Change `board.org` only with the `sed` blocks in Steps 3 and 13, never with the edit
-  tool: every slice has an identical `:COMMIT:` line, and the `sed` range keeps the
-  change inside one slice's drawer. Run `org-check` after every change.
-- Pull coding conventions from project AGENTS.md at the start of each slice (Step 4).
-  Do NOT load them in Step 1 — only the slice's own conventions are needed.
-- **All slices are AFK** — the agent runs end-to-end without stopping. Inner reviewer
-  runs, checks run, commit happens, move to next slice. The only stop is `@review`
-  at the end, where risk classification determines escalation.
-- If the last slice completes, mark the artifact as complete and recommend `@review`.
-- Bug fix = root cause, not symptom. Before editing, grep every caller of the function you
-  touch. Fix the shared function once — one guard there is a smaller diff than one per caller,
-  and patching only the path the ticket names leaves a sibling caller still broken.
+- Never edit code yourself, even a one-line fix BECAUSE the builder holds the slice's
+  context and test evidence; relay the fix to it by `sessionID` instead.
+- Change `board.org` only with the `sed` blocks in Steps 3 and 8 (and the
+  `#+SUITE_SECONDS:` line in Step 4), never with the edit tool BECAUSE every slice has
+  an identical `:COMMIT:` line and the `sed` range keeps a change inside one slice's
+  drawer. Run `org-check` after every change.
+- Always validate a builder's last line with `~/.agents/bin/slice-report` BECAUSE it is
+  the only contract between the child and you; on an invalid line, resume the builder
+  and ask for the line again.
+- Never skip the review, the filter or the hitl pause to save time BECAUSE the commit is
+  where an unreviewed defect becomes history.
+- If the last slice completes, run Step 10 and recommend `@review`.
+
+---
+
+## Queue Mode (company: `@build <EPIC-KEY>`)
+
+An epic key runs the epic's ready tickets as a sequential queue, with
+one folder, branch and MR per ticket. The queue is computed live from Jira, never
+kept locally.
+
+1. **Authorise once.** Ask with the `question` tool: "Run the EPIC-12 queue and move
+   each ticket to *In Dev* when I start it and *Code Review* when its MR opens?" —
+   *Run with transitions*, *Run without transitions*, *Cancel*. The answer holds
+   once per queue run; never ask per ticket, and never move a ticket past
+   `Code Review` (QA onward belongs to humans and CI).
+
+2. **Fetch the queue.** Only tickets ready for development — `Backlog` and
+   `In Analysis` are not, and `statusCategory != Done` also drops `Cancelled`:
+
+   `parent = EPIC AND statusCategory != Done AND status in ("Dev Pick Up", "To Do")`,
+   with the epic key in place of `EPIC`:
+
+   ```bash
+   EPIC=EPIC-12
+   acli jira workitem search --paginate --json \
+     --jql "$(printf 'parent = %s AND statusCategory != Done AND status in ("Dev Pick Up", "To Do")' "$EPIC")"
+   acli jira workitem search --json --jql "parent = $EPIC AND status = \"In Dev\""   # interrupted earlier
+   ```
+
+   Tickets already `In Dev` are not queued; list them in the report as possibly
+   interrupted, for the user to resume or reset.
+
+3. **Order by "blocks" links.** Read each ticket's links (`acli jira workitem view <KEY> --json`,
+   `issuelinks`) and run a ticket only after every ticket that blocks it is done or
+   earlier in this queue. A ticket blocked by an open ticket outside the queue is
+   skipped and reported.
+
+4. **Per ticket, in order:**
+   1. Branch from the default branch: `git switch -c <KEY>-<slug> <default branch>`.
+   2. Plan it with the `arch` skill in company ticket mode (`@arch <KEY>`) — mechanical,
+      no approval. If `@arch` stops to ask, ask the user; if they defer, skip the ticket
+      (it stays in its ready status).
+   3. Transition it (when authorised), only now that it has a plan:
+      `acli jira workitem transition --key <KEY> --status "In Dev" --yes`.
+   4. Build it: Steps 1–10 on its folder.
+   5. Review it with the `review` skill (`@review <slug>`), then ship it with the `ship`
+      skill — one MR per ticket, carrying the risk reason when escalated.
+   6. Transition it (when authorised): `acli jira workitem transition --key <KEY> --status "Code Review" --yes`,
+      and show the MR URL.
+
+5. **Report** the queue: shipped tickets with MR URLs, skipped ones with the reason.
+
+`# deferred: sequential ticket queue, worktree per independent ticket plus session.move if throughput matters`
 
 ---
 
@@ -104,6 +154,10 @@ DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
   If the folder has no `board.org` (a grill log that was never planned), ask:
   > "`<slug>` has no `board.org`. Run `@arch <slug>` first, or continue in ad-hoc
   > mode in this folder?"
+- An **epic key** as the argument — check before this block: an argument shaped like
+  `[A-Z]+-[0-9]+` with no folder of that name is fetched
+  (`acli jira workitem view <KEY> --json`); when its issue type is Epic, go to
+  [Queue Mode](#queue-mode-company-build-epic-key) instead of resolving a folder.
 - **`NONE`** — there is no work at all: enter [ad-hoc mode](#ad-hoc-mode-no-plan).
 - **`AMBIGUOUS: …`** or **`NOT FOUND: <slug>`** — show the output and ask which slug
   to use, then run the block again with it.
@@ -163,12 +217,13 @@ cat > "$DIR/board.org" <<'EOF'
 :MODE: afk
 :BLOCKS:
 :BLOCKED_BY:
+:ACS: AC1
 :COMMIT:
 :END:
 <goal>
 
 ** Acceptance criterion
-- <the acceptance criterion>
+- AC1: <the acceptance criterion>
 EOF
 ~/.agents/bin/org-check "$DIR/board.org"
 ```
@@ -177,12 +232,32 @@ Write Org markup in the placeholders (`=path=`, `~code~`), never backticks. Then
 
 1. Skip Step 2 — the board has one slice.
 2. Sync the board to `todowrite` via [Visual Progress Sync](#visual-progress-sync) — one slice, status `pending`.
-3. Use the acceptance criterion where the loop would otherwise use the slice's
-   module interfaces.
-4. Run Steps 3–14 with slice `N = 1` and `mode: afk`.
+3. Pass the acceptance criterion (`AC1`) where the builder would get the slice's
+   criteria and module interfaces.
+4. Run Steps 3–10 with slice `N = 1` and `mode: afk`.
+5. **Quick lane:** after Step 10, write `review.org` from the slice review, so `@ship`'s
+   gate passes without a separate `@review`. Use the filtered report from Step 6 (in the
+   `review-rules.md` format) and decide `RISK` with `@review`'s Step 4 rule (checks pass,
+   no Critical or Warning, no escalation class):
 
-Ad-hoc mode skips only the plan. It never skips the quality gate, TDD, the inner
-`reviewer` pass, or the per-slice commit.
+   ```bash
+   REPORT_MD=$(mktemp --suffix=.md)
+   cat > "$REPORT_MD" <<'EOF'
+   [the filtered slice report from Step 6]
+   EOF
+   ~/.agents/bin/md2org "$REPORT_MD" "$DIR/review.org" \
+     REVIEWED_HEAD="$(git rev-parse HEAD)" STATUS="<clean|has-findings>" \
+     CHECKS="<pass when Step 10 stamped, not-run when it found no suite, else fail>" \
+     RISK="<auto-pass|escalate>" RISK_REASON="<one line, plain words>" && rm -f "$REPORT_MD"
+   ```
+
+   If Step 10 needed a fixup, that fix was never reviewed: set `RISK=escalate` with
+   `RISK_REASON=unreviewed fixup after the full suite failed`.
+
+   An escalated risk means the change deserves the full lane: say so and suggest
+   `@review` before `@ship`.
+
+Ad-hoc mode skips only the plan. It never skips test-first, the review, or the commit.
 
 ---
 
@@ -230,7 +305,8 @@ Then sync the board state to OpenCode's visual progress via [Visual Progress Syn
 
 Show the listing to the user, then act on `NEXT:`:
 
-- **`DOING — resume`** — announce and skip directly to Step 4:
+- **`DOING — resume`** — announce, then go to Step 4 and tell the new builder the
+  working tree may hold the earlier builder's partial work (`git status`):
   > "Resuming implementation — Slices [N, M] are DONE. Resuming Slice [K]."
 - **A slice number** — ask:
   > "The first unblocked slice is Slice [N]: [title]. Shall I start there, or skip to
@@ -267,7 +343,7 @@ The slice titles come from the `* TODO Slice N: <title>` headings in `board.org`
 
 This sync runs:
 - After Step 2 (initial board display)
-- After Step 12 (each slice marked DONE)
+- After Step 8 (each slice marked DONE)
 
 `board.org` is the source of truth. If `todowrite` fails or is unavailable, continue — the board state is what matters.
 
@@ -362,7 +438,7 @@ fi
 
 For non-certified projects, continue on the current branch.
 
-**Resume path:** If resuming after `/clear` or a crash, Step 2a runs before Step 4 (Quality Gate) to ensure the correct slice branch is checked out. The epic branch is derived deterministically from the current branch name.
+**Resume path:** If resuming after `/clear` or a crash, Step 2a runs before Step 4 (spawning the builder) to ensure the correct slice branch is checked out. The epic branch is derived deterministically from the current branch name.
 
 ---
 
@@ -382,242 +458,101 @@ The output must show `* DOING Slice <N>:`; `org-check` must pass before you cont
 
 ---
 
-## Step 4: Quality Gate — Verify Test Infrastructure
+## Step 4: Spawn the Slice Builder
 
-Before writing any code for the current slice, verify the feedback loop infrastructure
-for the target module's language and framework:
-
-```bash
-# Detect stack
-FILES_CHANGED=<module files for this slice>
-
-# Python
-if echo "$FILES_CHANGED" | grep -q '\.py$'; then
-  echo "=== Python checks ==="
-  uv run pytest --collect-only -q 2>&1 | tail -5
-  uv run ruff check . 2>&1 | tail -5
-  uv run mypy . 2>&1 | tail -5
-fi
-
-# TypeScript/JavaScript
-if echo "$FILES_CHANGED" | grep -qE '\.ts$|\.tsx$|\.js$'; then
-  echo "=== TS/JS checks ==="
-  npm test -- --passWithNoTests 2>&1 | tail -5
-  npm run typecheck 2>&1 | tail -5
-  npm run lint 2>&1 | tail -5
-fi
-
-# Ruby
-if echo "$FILES_CHANGED" | grep -q '\.rb$'; then
-  echo "=== Ruby checks ==="
-  bundle exec rspec --dry-run 2>&1 | tail -5
-  bundle exec rubocop 2>&1 | tail -5
-fi
-```
-
-If any check fails because the tool is missing or not configured, install/configure it.
-If any check fails for pre-existing reasons (not related to the current slice), note
-them as deferred items and proceed.
-
-**If tests exist for the module** — note the test framework and conventions:
-```bash
-# Show a sample test file for conventions
-TEST_FILE=$(find . -path '*/test*' -name "*$(basename $(echo $FILES_CHANGED | head -1 | sed 's/\.py$//' | sed 's/\.ts$//'))*" 2>/dev/null | head -1)
-[ -n "$TEST_FILE" ] && head -30 "$TEST_FILE"
-```
-
-**If no tests exist for the module** — this is the first TDD cycle for this area. Plan
-to write the first test in Step 6.
-
-### Pull Conventions
-
-Load project-specific conventions that apply to this slice:
+Gather the slice's inputs from the board and plan, then spawn one `slice-builder`
+child with the implementing model (Subagent Routing):
 
 ```bash
-echo "=== Project conventions ==="
-cat AGENTS.md 2>/dev/null | head -50
-cat .agents/conventions.md 2>/dev/null
+BOARD="$DIR/board.org" PLAN="$DIR/plan.org"
+awk -v h="^[*] [A-Z]+ Slice $N:" '$0 ~ h {p=1; print; next} /^\* / {p=0} p' "$BOARD"   # drawer, description, module interfaces
+ACS=$(sed -n "/^\* [A-Z]* Slice $N:/,/^:END:/s/^:ACS:[[:space:]]*//p" "$BOARD")
+AC_LINE='^[[:space:]]*- (\[[ X-]\] )?AC[0-9]+|^\|[[:space:]]*AC[0-9]+[[:space:]]*\|'
+for ac in $ACS; do grep -hE "$AC_LINE" "$PLAN" "$BOARD" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
+sed -n 's/^#+SUITE_SECONDS:[[:space:]]*//p' "$BOARD"
 ```
 
-Extract only the rules relevant to the current slice's language and module type.
+The prompt carries: `DIR`, the slice number, title and `:MODE:`, each criterion's ID
+and text, the module interfaces, `SUITE_SECONDS` (or empty), the project review rules
+(`.agents/review.md`), and for a resumed `DOING` slice, that the working tree may hold
+partial work. Company work: the criteria come from `board.org` (copied from the
+ticket by `@arch`) instead of `plan.org`.
+
+The builder ends with one line. Check it, and keep the builder's `sessionID`:
+
+```bash
+~/.agents/bin/slice-report --acs "$ACS" "<the builder's last line>"
+```
+
+- **`READY | checks pass | ACs: …`** — go to Step 5.
+- **`READY | checks fail | …`** — resume the builder: "fix the failing checks, then
+  report again". After two such rounds, record the failure as a blocker and ask the user.
+- **`BLOCKED <reason>`** — an auth gate, a rule-4 architectural decision, or a missing
+  input: show the user the reason (and the exact command for an auth gate), wait for
+  their answer, then resume the builder with it.
+
+When the builder printed `suite: <N>s` and the board has no `#+SUITE_SECONDS:`, record
+it (line 1 is `#+TITLE:`):
+
+```bash
+sed -i "1a #+SUITE_SECONDS: <N>" "$BOARD" && ~/.agents/bin/org-check "$BOARD"
+```
 
 ---
 
-## Step 5: Explore the Module (before Red phase)
+## Step 5: Review the Slice
 
-Before writing tests or code, read the relevant module files directly (see Gotchas —
-one focused exploration pass per slice). Use the slice's `module_interfaces` list from
-the Kanban board:
-
-- Read each file listed under `module: <file path>`
-- Search for existing test files that cover the module
-- Note existing type definitions, function signatures, and conventions
-
-No brief gate — proceed directly to RED phase.
-
----
-
-## Step 6: RED — Write a Failing Test
-
-Write a test that captures the slice's acceptance criterion. The test should fail
-because the production code doesn't exist yet (or doesn't implement the behavior).
-There is no confirmation prompt — capture the failing output as evidence for the
-gate summary.
-
-Rules:
-- Write exactly one test (or a small group if the slice has multiple facets)
-- The test must be runnable and deterministically fail
-- Do NOT write any production code in this step
-- Follow existing test conventions discovered in Step 4
-
-Run it to confirm it fails:
-
-```bash
-# Python
-uv run pytest <test_file> -k <test_name> -v 2>&1 | tail -15
-
-# TypeScript/JavaScript
-npx jest <test_file> --testNamePattern <test_name> 2>&1 | tail -15
-
-# Ruby
-bundle exec rspec <test_file> -e <test_name> 2>&1 | tail -15
-```
-
-Record the failing command and the one-line reason it failed for the gate summary.
+Spawn a `reviewer` child — `@reviewer slice` with `ARTIFACT_DIR=$DIR` — on the slice
+pass model from Subagent Routing. The slice is uncommitted, so `git diff HEAD` plus
+untracked files is this slice's work. The only exception is a slice **not** resumed
+from `DOING`: paths already dirty before the builder started are then unrelated
+(another task's files, a skipped slice), so run `git status --porcelain` before
+Step 4, name them in the reviewer's prompt as out of scope, and drop findings that
+cite them. On a resumed `DOING` slice those paths are the earlier builder's partial
+work for this slice — everything is in scope. The reviewer reads the slice's
+`:ACS:` criteria itself. Paste `.agents/review.md` rules into its prompt.
 
 ---
 
-## Step 7: GREEN — Implement Minimum Code
+## Step 6: Filter the Findings
 
-Write the minimum production code to pass the test. This crosses all layers relevant
-to the slice — types, logic, edge code, and wiring — but only what's needed to make
-the test pass.
-
-Rules:
-- Write the minimum code — no gold plating, no future-proofing
-- Cross all layers for this slice (not just one stage)
-- Integrate existing modules rather than rewriting them
-- If the plan prescribes a specific implementation, follow it — but only implement
-  enough to pass the test
-
-Run the test again to confirm it passes:
-
-```bash
-# Python
-uv run pytest <test_file> -k <test_name> -v 2>&1 | tail -15
-
-# TypeScript/JavaScript
-npx jest <test_file> --testNamePattern <test_name> 2>&1 | tail -15
-
-# Ruby
-bundle exec rspec <test_file> -e <test_name> 2>&1 | tail -15
-```
-
-If the test fails, iterate: fix the production code and re-run. If 3+ attempts fail,
-stop and ask the user for guidance.
-
-Record the passing command and count for the gate summary.
+Apply the **Orchestrator Filter** from `~/.agents/partials/review-rules.md` to the
+reviewer's findings — Ground, does the evidence hold, does `verify:` fail on the
+unchanged code, Renumber. Keep the survivors as the machine YAML from the
+reviewer's `## Machine` block, and a count `filtered: N dropped` for the board's
+decisions.
 
 ---
 
-## Step 8: REFACTOR — Clean Up
+## Step 7: Decide and Relay
 
-With the test passing, refactor both test and production code:
+1. **Findings left** (Critical or Warning) — resume the builder by `sessionID`:
+   "Fix these findings, recheck, report again", with the filtered YAML. On its
+   `READY` line, run Steps 5–6 once more. Cap: two review→fix rounds. After the
+   second, any surviving **Critical** pauses the slice for the user with the
+   `question` tool — the same *Commit* / *Adjust* / *Skip* choice as a `hitl` slice,
+   even on an `afk` slice; surviving Warnings are recorded as a blocker in
+   `STATE.org` and the slice continues.
+2. **`:MODE: hitl` slice** — pause before the commit and ask with the `question` tool.
+   Show the diff stat, the criteria → test map from the report line and any
+   surviving findings or questions, then offer *Commit*, *Adjust* (relay the user's
+   notes to the builder, then repeat from Step 5) or *Skip* (mark `SKIPPED` in
+   Step 8, discard nothing — the user decides what happens to the working tree).
+3. **Commit** — resume the builder: "commit". It commits with a why-body that cites
+   the criteria and ends with `DONE <sha> | checks pass | ACs: AC1→test_x`. Validate
+   the line with `slice-report --acs "$ACS"`, take `<sha>` from it, and check the
+   commit exists before Step 8: `git rev-parse --verify --quiet "<sha>^{commit}"` —
+   when that prints nothing, resume the builder for the correct sha. A `DONE` line
+   with `checks fail` is not done: resume the builder to fix the checks and amend.
 
-1. Remove duplication
-2. Improve naming
-3. Align with project conventions from Step 4
-4. Check for edge cases that should be tested
-
-After refactoring, run the full suite to confirm no regressions:
-
-```bash
-# Run all tests (not just the new one) to check for regressions
-# Python
-uv run pytest 2>&1 | tail -10
-
-# TypeScript/JavaScript
-npx jest --passWithNoTests 2>&1 | tail -10
-
-# Ruby
-bundle exec rspec 2>&1 | tail -10
-```
-
-If any tests fail, revert the refactoring changes and try a more conservative approach.
-Record what changed (or "none") for the gate summary.
-
----
-
-## Step 9: Verify — Run Full Check Suite
-
-Run the full verification suite for the project:
-
-```bash
-# Detect and run verification
-make check 2>/dev/null || make test 2>/dev/null || echo "No check target found"
-```
-
-Report results:
-- **All passing** — proceed to the inner review
-- **Failures in new code** — fix and re-run
-- **Pre-existing failures** — note as deferred items, proceed
+A correction to an earlier slice — from a later slice, this review or the final
+`@review` — goes to a builder as a **Fixup** instruction against that slice's
+`:COMMIT:` sha (`git commit --fixup=<sha>`); `@ship` autosquashes it. If `:COMMIT:` is
+empty, ask which commit to target.
 
 ---
 
-## Step 10: Inner Review
-
-Spawn the `reviewer` subagent on the current slice, before the commit:
-
-> `@reviewer slice`
-
-The reviewer diffs `git diff HEAD` plus untracked files — since the slice is not
-committed yet, that is exactly this slice's work. It returns findings grouped by
-severity and a `GATE:` line.
-
-Fix every **Critical** and **Warning** finding, then re-run the Step 9 checks.
-
-Cap the loop at **two review→fix rounds**. If a round still leaves Critical or Warning
-items, stop, record the remainder in the gate summary, and continue. Nit items do not
-require another round.
-
----
-
-## Step 11: Commit the Slice
-
-Stage the slice's files explicitly (never `git add -A`), then commit with the
-approved message. The subject is the slice title from `board.org`:
-
-```bash
-git status
-git add <files for this slice>
-git commit -m "$(cat <<'EOF'
-<slice title>
-
-<why this change is needed — the reasoning, context, or problem being solved.
-Pull from the plan's context/rationale. Always present, even for a small change.>
-
-Co-Authored-By: AI Assistant
-EOF
-)"
-```
-
-### Corrections to an earlier slice
-
-If a later slice, the inner review, or the final `@review` corrects work from an
-earlier slice, commit the correction as a fixup against that slice's commit sha
-(recorded in `board.org` under `:COMMIT:` for the relevant slice):
-
-```bash
-git commit --fixup=<slice sha>
-```
-
-If `:COMMIT:` is empty, the slice was never committed — ask which commit to target.
-`@ship` autosquashes fixups into their targets before pushing, so history stays one
-commit per slice.
-
----
-
-## Step 12: Update the Board and STATE.org
+## Step 8: Update the Board and STATE.org
 
 Mark the slice `DONE` and record its commit. The second `sed` is scoped to the
 range from the slice's heading to the end of its drawer, so it changes only that
@@ -626,7 +561,7 @@ slice's `:COMMIT:` line:
 ```bash
 BOARD="$DIR/board.org"
 N=<slice number>
-SHA=$(git rev-parse --short HEAD)
+SHA=<sha from the builder's DONE line>
 sed -i "s/^\* [A-Z]* Slice $N:/* DONE Slice $N:/" "$BOARD"
 sed -i "/^\* [A-Z]* Slice $N:/,/^:END:/ s/^:COMMIT:.*/:COMMIT: $SHA/" "$BOARD"
 ~/.agents/bin/org-check "$BOARD" && sed -n "/^\* [A-Z]* Slice $N:/,/^:END:/p" "$BOARD"
@@ -657,15 +592,16 @@ BODY=$(sed '1,/^$/d' "$STATE" 2>/dev/null)
 ~/.agents/bin/org-check "$STATE"
 ```
 
-Add the slice's decisions under `* Decisions` and any blockers under `* Blockers`,
-one `- <YYYY-MM-DD> — <text>` item each, in Org markup (`=path=`, `~code~`, never
+Add the slice's decisions under `* Decisions`, and its blockers plus the builder's
+deferred items (pre-existing failures it left alone, issues past three fix attempts)
+under `* Blockers`, one `- <YYYY-MM-DD> — <text>` item each, in Org markup (`=path=`, `~code~`, never
 backticks). Run `org-check "$STATE"` again; it must pass.
 
 Then sync the updated board state to `todowrite` via [Visual Progress Sync](#visual-progress-sync), so the UI reflects the slice now being DONE.
 
 ---
 
-## Step 13: Continue to Next Slice
+## Step 9: Continue to Next Slice
 
 Run the Step 2 block again to read the next slice from the board. If it reports
 one (`NEXT: <M>`):
@@ -683,24 +619,54 @@ fi
 
 > "Slice <N> is committed. Moving to Slice <M>."
 
-No context clear or handoff prompt needed — all slices are AFK.
+Each slice gets a fresh builder, so the orchestrator's context stays small; no
+`/clear` needed between slices.
 
 ---
 
-## Step 14: All Slices Complete
+## Step 10: All Slices Complete
 
 When the Step 2 block reports `every slice is DONE or SKIPPED` — the board needs no
 further change:
 
 1. Sync the final board state to `todowrite` via [Visual Progress Sync](#visual-progress-sync) — all slices should now be `completed` or `cancelled`.
 
-2. Run the full verification suite one final time:
+2. Run the full verification suite on the committed branch and stamp the tree it
+   passed on, so `@review` and `@ship` reuse the result instead of running it
+   again. For a slow suite this is the branch's only full run after the one timing
+   run:
 
 ```bash
-make check 2>/dev/null || make test 2>/dev/null || echo "No check target found"
+SUITE=$(~/.agents/bin/suite-cmd || true)
+TREE=$(~/.agents/bin/checks-stamp tree || true)   # empty on a dirty tree: commit first
+if [ -z "$SUITE" ]; then
+  echo "No suite found — leave the board unstamped; @review runs checks itself"
+elif [ -z "$TREE" ]; then
+  echo "Dirty tree — commit the stray change, then run this block again"
+elif $SUITE; then
+  ~/.agents/bin/checks-stamp write "$DIR/board.org" "$TREE"
+else
+  echo "FULL SUITE FAILED"
+fi
 ```
 
-2. Update `.agents/STATE.org` with the Step 12 block, `POSITION` set to `build — complete`
+   The tree is captured before the suite runs, and `write` stamps only if HEAD
+   still holds that exact tree, so a commit that lands in between is never
+   stamped. Never stash to get a clean tree: the suite would then have tested
+   code the stamp does not name.
+
+   **On a failure** that no slice's affected tests caught, find the slice that
+   introduced it with `git bisect` over the slice commits (good = the commit before
+   Slice 1, bad = HEAD, `git bisect run <failing test command>`). If bisect blames
+   the base commit, or the builder already reported the failure as pre-existing, it
+   predates this work: record it as a blocker in `STATE.org`, leave the board
+   unstamped, and finish — `@review` runs the suite itself. Otherwise spawn a builder
+   with a **Fixup** instruction against that slice's sha (Step 7; the builder runs
+   `git commit --fixup=<sha>`) and run this step once more. If the suite still
+   fails after that one fixup round, record it as a blocker in `STATE.org`, leave
+   the board unstamped, and finish.
+
+3. Update `.agents/STATE.org` with the Step 8 block, `POSITION` set to `build — complete`
 
 Display completion message:
 
@@ -717,59 +683,19 @@ Checks: ✅ passing  (or: ⚠️  see failures above)
 Next step: run @review for a risk-routed code review.
 ```
 
-Run `/clear` before `@review` to keep review context focused.
-
----
-
-## Authentication Gate Protocol
-
-Auth errors during execution are *gates*, not bugs. Indicators: "Not authenticated", "Not logged in", "Unauthorized", "401", "403", "Please run {tool} login", "Set {ENV_VAR}".
-
-When encountered during any slice:
-1. Recognize it's an auth gate, not a bug to auto-fix
-2. STOP the current task immediately
-3. Show the user exactly what command to run or credential to provide (e.g. `glab auth login`, `huggingface-cli login`, API key name)
-4. Provide a verification command to confirm auth is working
-5. Wait for user to complete the auth step before continuing
-
-Document auth gates as "normal flow" in the slice gate summary, not as deviations.
-
----
-
-## Deviation Rules
-
-While executing a slice, you may discover work not explicitly in the plan. Apply these rules automatically. Track all deviations in the slice summary.
-
-**Auto-fix** (no permission needed):
-
-| Rule | What | Examples |
-|------|------|----------|
-| 1 | Bugs in code you just wrote | Wrong queries, logic errors, type errors, null pointer exceptions, broken validation, security vulnerabilities, race conditions |
-| 2 | Missing critical functionality | Error handling, input validation, null checks, auth on protected routes, missing DB indexes, no error logging |
-| 3 | Blocking issues | Missing dependency, wrong types, broken imports, missing env var, circular dependency |
-
-**Ask** (stop and get user decision):
-
-| Rule | What | Examples |
-|------|------|----------|
-| 4 | Architectural changes | New DB table (not column), major schema changes, new service layer, switching libraries/frameworks, changing auth approach, new infrastructure, breaking API changes |
-
-Fix inline → add/update tests if applicable → verify fix works → continue task. Document deviations in the slice summary using format: `[Rule N - Type] description`.
-
-**Scope boundary:** Only auto-fix issues DIRECTLY caused by the current slice's changes. Pre-existing linting errors or failures in unrelated files are out of scope — log them to .agents/STATE.org as deferred items.
-
-**Fix attempt limit:** After 3 auto-fix attempts on a single issue, stop fixing, document remaining issues in the summary as "Deferred Issues", and continue to the next slice.
+That closing applies to planned work; the Quick lane writes `review.org` (ad-hoc
+item 5) and goes to `@ship`. Run `/clear` before `@review` to keep review context
+focused.
 
 ---
 
 ## Quality Bar
 
-A good implementation under this skill should:
-- Follow TDD: RED → GREEN → REFACTOR, never write production code before a failing test
-- Deliver each slice as a vertical cross-section — types, logic, edge, and wiring in one pass
-- Keep slices small enough to review in one glance
-- Pass the quality gate before writing code
-- Pass the inner review and full verification before commit
-- Commit each slice on its own with a why body — git history is the record
-- Pull conventions (don't push them) — keep implementer context lean
-- **Run autonomously end-to-end** — no per-slice human gates, only `@review` at the end
+A good run of this skill:
+- Never edits code — every change comes from a `slice-builder` with test-first evidence
+- Validates every builder report with `slice-report`, criteria included
+- Filters every Critical and Warning before it reaches a builder
+- Pauses `hitl` slices before the commit, and only those
+- Commits one slice per commit with a why-body citing its criteria
+- Keeps `board.org` and `STATE.org` single-writer and `org-check` clean
+- Ends with one stamped full-suite run, so `@review` and `@ship` reuse it

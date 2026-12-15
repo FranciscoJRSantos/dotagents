@@ -10,6 +10,11 @@
 # whitespace or punctuation, so a stray "a=3 … x=8" hides nothing). A block left
 # unclosed at end of file is reported at its #+begin_ line. Prints file:line: text
 # per hit and exits 1; exits 2 on a missing file.
+#
+# A board.org whose sibling plan.org numbers its criteria (a "- [ ] AC1:" item, or a
+# "| AC1 |" table row as in the ML template) must
+# give every slice a non-empty :ACS: property; each slice without one is reported at
+# its heading and exits 1.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -46,7 +51,27 @@ if awk '
   }
   END { unclosed(); exit bad }
 ' "$@"; then
-  exit 0
+  leftovers=0
+else
+  leftovers=1
 fi
-echo "MARKDOWN LEFTOVERS: fix the lines above" >&2
-exit 1
+
+missing_acs=0
+for f in "$@"; do
+  [ "$(basename "$f")" = board.org ] || continue
+  plan="$(dirname "$f")/plan.org"
+  [ -f "$plan" ] && grep -qE '^[[:space:]]*(- (\[[ X-]\] )?AC[0-9]+( \([^)]*\))?:|\|[[:space:]]*AC[0-9]+[[:space:]]*\|)' "$plan" || continue
+  awk '
+    function close_slice() {
+      if (slice != "" && !acs) { print FILENAME ":" line ": " slice " has no :ACS: (plan.org numbers its criteria)"; bad = 1 }
+    }
+    /^\* [A-Z]+ Slice [0-9]+:/ { close_slice(); slice = $2 " " $3 " " $4; sub(/:$/, "", slice); line = FNR; acs = 0; next }
+    /^\* / { close_slice(); slice = ""; next }
+    slice != "" && $1 == ":ACS:" && NF > 1 { acs = 1 }
+    END { close_slice(); exit bad }
+  ' "$f" || missing_acs=1
+done
+
+[ "$leftovers" -eq 0 ] || echo "MARKDOWN LEFTOVERS: fix the lines above" >&2
+[ "$missing_acs" -eq 0 ] || echo "MISSING :ACS: give each slice the plan criteria it delivers" >&2
+[ "$leftovers" -eq 0 ] && [ "$missing_acs" -eq 0 ]

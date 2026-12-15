@@ -41,3 +41,10 @@ def test_conversation_style_has_shapes_and_example(rules):
 def test_conversation_style_sits_before_model_routing(rules):
     headings = re.findall(r"^## (.+)$", rules, re.M)
     assert headings.index("Self-correction") < headings.index("Conversation Style") < headings.index("Model routing")
+
+
+def test_model_routing_keeps_company_code_off_opencode_go(rules):
+    body = section(rules, "Model routing")
+    lines = [l for l in body.splitlines() if "Company code never" in l]
+    assert len(lines) == 1, "one company-code rule in Model routing"
+    assert "opencode-go" in lines[0] and "BECAUSE" in lines[0]

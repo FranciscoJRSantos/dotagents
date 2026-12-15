@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""mr-post-threads — post reviewed MR comments as GitLab discussion threads.
+
+Usage: mr-post-threads <MR> [--file mr-comments.md] [--dry-run]
+
+mr-comments.md holds one section per comment; text before the first section is a
+preamble for the human and is never posted:
+
+    ## app/models/user.rb:42 new      inline on line 42 of the new file
+    ## app/models/user.rb:17 old      inline on line 17 of the old file (removed line)
+    ## general                        a thread on the MR itself
+
+Each line is checked against the MR's diff. A line the diff does not show cannot
+carry an inline thread, so it is posted as a general thread prefixed with
+`file:line`. A comment whose body already sits at the same place is skipped. Prints
+one line per comment (inline / general / skip) with the thread URL.
+
+Positions use the MR's diff_refs; a context line needs both old_line and new_line,
+which is why the diff is parsed here rather than guessed. Talks to GitLab only
+through `glab api`, in the current repository. Exits 2 on bad input, before
+anything is posted, and 1 when GitLab fails or answers in an unexpected shape.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HEADING = re.compile(r"^## (.*)$")
+TARGET = re.compile(r"^(?P<path>\S+):(?P<line>\d+) (?P<side>new|old)$")
+HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def die(msg: str, code: int = 2):
+    print(f"mr-post-threads: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def parse_comments(text: str) -> list[dict]:
+    comments, current = [], None
+    for raw in text.splitlines():
+        m = HEADING.match(raw)
+        if m:
+            current = {"target": m.group(1).strip(), "lines": []}
+            comments.append(current)
+        elif current is not None:
+            current["lines"].append(raw)
+    parsed = []
+    for c in comments:
+        body = "\n".join(c["lines"]).strip()
+        if not body:
+            die(f"empty comment under '## {c['target']}'")
+        if c["target"] == "general":
+            parsed.append({"kind": "general", "body": body})
+            continue
+        m = TARGET.match(c["target"])
+        if not m:
+            die(f"bad heading '## {c['target']}' (want '## <path>:<line> new|old' or '## general')")
+        parsed.append({"kind": "inline", "path": m["path"], "line": int(m["line"]), "side": m["side"], "body": body})
+    return parsed
+
+
+def line_map(diff: str) -> dict:
+    """(side, line) -> position line fields, for every line the diff shows."""
+    lines, old, new = {}, 0, 0
+    for raw in diff.splitlines():
+        m = HUNK.match(raw)
+        if m:
+            old, new = int(m.group(1)), int(m.group(2))
+            continue
+        if not raw or raw.startswith("\\"):
+            continue
+        tag = raw[0]
+        if tag == " ":
+            both = {"old_line": old, "new_line": new}
+            lines[("old", old)] = lines[("new", new)] = both
+            old, new = old + 1, new + 1
+        elif tag == "-":
+            lines[("old", old)] = {"old_line": old}
+            old += 1
+        elif tag == "+":
+            lines[("new", new)] = {"new_line": new}
+            new += 1
+    return lines
+
+
+def glab(*args: str, payload: dict | None = None):
+    cmd = ["glab", "api", *args]
+    if payload is not None:
+        cmd += ["--input", "-", "-H", "Content-Type: application/json"]
+    try:
+        result = subprocess.run(cmd, input=json.dumps(payload) if payload is not None else None,
+                                capture_output=True, text=True, timeout=60)
+    except FileNotFoundError:
+        die("glab not found on PATH")
+    except subprocess.TimeoutExpired:
+        die(f"glab api {' '.join(args)} timed out", 1)
+    if result.returncode != 0:
+        die(f"glab api {' '.join(args)} failed: {result.stderr.strip()}", 1)
+    try:
+        return json_docs(result.stdout)
+    except ValueError:
+        die(f"glab api {' '.join(args)} returned non-JSON output", 1)
+
+
+def glab_list(*args: str) -> list:
+    pages = glab(*args)
+    if not isinstance(pages, list) or not all(isinstance(x, dict) for x in pages):
+        die(f"glab api {' '.join(args)} did not return a list of objects", 1)
+    return pages
+
+
+def json_docs(text: str):
+    """One JSON value, or the pages of a --paginate run flattened into one list."""
+    decoder, pos, docs = json.JSONDecoder(), 0, []
+    text = text.strip()
+    while pos < len(text):
+        doc, end = decoder.raw_decode(text, pos)
+        docs.append(doc)
+        pos = end
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+    if len(docs) == 1:
+        return docs[0]
+    if not all(isinstance(page, list) for page in docs):
+        raise ValueError("multiple JSON documents that are not all pages")
+    return [item for page in docs for item in page]
+
+
+def existing_notes(discussions: list) -> set:
+    seen = set()
+    for d in discussions:
+        for n in d.get("notes", []):
+            pos = n.get("position") or {}
+            path = pos.get("new_path") or pos.get("old_path")
+            line = pos.get("new_line") or pos.get("old_line")
+            seen.add((path, line, n.get("body", "").strip()))
+    return seen
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Post mr-comments.md as GitLab discussion threads.")
+    ap.add_argument("mr")
+    ap.add_argument("--file", default="mr-comments.md")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    if not a.mr.lstrip("!").isdigit():
+        die(f"MR must be a number, got '{a.mr}'")
+    a.mr = a.mr.lstrip("!")
+
+    path = Path(a.file)
+    if not path.is_file():
+        die(f"no such file: {path}")
+    comments = parse_comments(path.read_text())
+    if not comments:
+        die(f"no '## ' comment sections in {path}")
+
+    base = f"projects/:id/merge_requests/{a.mr}"
+    mr = glab(base)
+    refs = mr.get("diff_refs") if isinstance(mr, dict) else None
+    if not refs or not all(refs.get(k) for k in ("base_sha", "head_sha", "start_sha")) or "web_url" not in mr:
+        die(f"MR !{a.mr} has no diff_refs or web_url (is it in this repository?)", 1)
+    diffs = glab_list("--paginate", f"{base}/diffs")
+    seen = existing_notes(glab_list("--paginate", f"{base}/discussions"))
+
+    for c in comments:
+        position = None
+        if c["kind"] == "inline":
+            # A new-side comment names the file's new path, an old-side one its old
+            # path; matching on the side keeps a rename from capturing another file.
+            path_key = "new_path" if c["side"] == "new" else "old_path"
+            d = next((d for d in diffs if d.get(path_key) == c["path"]), None)
+            fields = line_map(d.get("diff", "")).get((c["side"], c["line"])) if d else None
+            if fields:
+                position = {
+                    "position_type": "text",
+                    "base_sha": refs["base_sha"],
+                    "head_sha": refs["head_sha"],
+                    "start_sha": refs["start_sha"],
+                    "old_path": d["old_path"],
+                    "new_path": d["new_path"],
+                    **fields,
+                }
+        where = f"{c['path']}:{c['line']}" if c["kind"] == "inline" else "MR"
+        if position:
+            key_line = position.get("new_line") or position.get("old_line")
+            key = (position["new_path"], key_line, c["body"])
+            payload, label = {"body": c["body"], "position": position}, "inline"
+        else:
+            body = c["body"] if c["kind"] == "general" else f"`{where}` — {c['body']}"
+            key = (None, None, body)
+            payload, label = {"body": body}, "general"
+        if key in seen:
+            print(f"skip     {where}  (already posted)")
+            continue
+        if a.dry_run:
+            print(f"{label:<8} {where}  (dry run)")
+            continue
+        note = glab("-X", "POST", f"{base}/discussions", payload=payload)
+        seen.add(key)
+        try:
+            url = f"{mr['web_url']}#note_{note['notes'][0]['id']}"
+        except (KeyError, IndexError, TypeError):
+            url = f"{mr['web_url']} (posted; GitLab returned no note id)"
+        print(f"{label:<8} {where}  {url}")
+
+
+if __name__ == "__main__":
+    main()

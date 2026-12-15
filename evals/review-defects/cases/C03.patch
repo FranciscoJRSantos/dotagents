@@ -1,0 +1,14 @@
+diff --git a/tests/test_cart.py b/tests/test_cart.py
+index dd4585a..f5fb05e 100644
+--- a/tests/test_cart.py
++++ b/tests/test_cart.py
+@@ -5,3 +5,9 @@ def test_total():
+     cart = Cart()
+     cart.add(Item("a", 250, 2))
+     assert cart.total_cents() == 500
++
++
++def test_page():
++    cart = Cart([Item(str(n), 1, 1) for n in range(12)])
++    assert len(cart.page(0)) == 10
++    assert len(cart.page(1)) == 2

@@ -30,22 +30,51 @@ Write all detail to artifacts. The user reads conversation for decisions, drills
 artifacts for detail.
 
 - Full review report → artifact
-- Evidence format → conversation (when escalated)
-- Conversation: "Files: N | Risk: reason | Checks: ✅/❌" (when escalated)
-- Conversation: "Review auto-passed. Files: N. Checks: ✅" (when clear)
+- Risk, files by risk and Not covered → conversation (when escalated)
+- Conversation: "Files: N | Risk: reason | Checks: <pass|fail|not-run>" (when escalated)
+- Conversation: "Review auto-passed. Files: N. Checks: pass" (when clear)
+- Print `Checks: ✅` only when Step 1b set `CHECKS=pass` — never from memory or assumption
 
 ---
 
 ## Subagent Routing
 
-This skill spawns a `reviewer` subagent (Step 3). The reviewer **must use a different model family** than the orchestrator — never review with the same model that implemented the code.
+This skill spawns a `reviewer` subagent (Step 3, the branch pass by default, the slice pass for `@reviewer slice`). Never review with the model that
+implemented the code.
 
-**Required:** Spawn the reviewer with explicit model:
-```
-model: opencode-go/glm-5.3-flash
-```
+Pick the reviewer model by pass and plane from `~/.agents/partials/model-routing.md`
+(load it) — pass it as the subagent's `model` on every call, never rely on the
+agent's default.
+---
 
-This keeps review independent (different family = independent signal) and off the company quota. See global `AGENTS.md` → "Model routing" for the canonical table.
+## Colleague MR (`@review !<N>`)
+
+A teammate's MR skips Steps 1–6: no work folder, no stamp, no risk routing.
+
+1. Spawn `@reviewer !<N>` with the company branch model from
+   `~/.agents/partials/model-routing.md` (colleague code is company code), with the
+   project rules from Step 2.
+2. Write its `## MR comments` section, without that heading line, to
+   `.agents/artifacts/mr-<N>/mr-comments.md` (run the `.agents/.gitignore` block in
+   Step 6 first), and the full report beside it as `review.md`.
+3. Show the user the preamble (files by risk, Not covered) and the comment count,
+   then let them edit the file. Never post on your own reading of it.
+4. Preview the placement — which comments land inline and which fall back to
+   general threads:
+
+   ```bash
+   ~/.agents/bin/mr-post-threads <N> --file .agents/artifacts/mr-<N>/mr-comments.md --dry-run
+   ```
+
+5. Ask with the `question` tool: "Post these <K> comments to !<N>?" — options
+   *Post*, *Edit more*, *Don't post*. Only an explicit *Post* goes on.
+6. Post, show the thread URLs, then archive the folder — only after a clean post
+   (a re-run skips what already landed):
+
+   ```bash
+   ~/.agents/bin/mr-post-threads <N> --file .agents/artifacts/mr-<N>/mr-comments.md &&
+     mkdir -p .agents/archive && mv .agents/artifacts/mr-<N> .agents/archive/
+   ```
 
 ---
 
@@ -81,6 +110,30 @@ If the user did not specify a scope, use `branch`.
 
 ---
 
+## Step 1b: Checks — Reuse the Stamp or Run the Suite
+
+`@build` stamps the tree its full suite passed on (`#+CHECKS_PASSED_TREE:`). Reuse
+that result when the tree is unchanged; otherwise run the suite here:
+
+```bash
+TREE=$(~/.agents/bin/checks-stamp tree 2>/dev/null || true)   # empty on a dirty tree
+if [ -n "${ARTIFACT_DIR:-}" ] && ~/.agents/bin/checks-stamp check "$ARTIFACT_DIR/board.org" "$ARTIFACT_DIR/review.org"; then
+  CHECKS=pass                                   # MATCH: reuse, no run
+else
+  SUITE=$(~/.agents/bin/suite-cmd || true)
+  if [ -z "$SUITE" ]; then CHECKS=not-run
+  elif $SUITE; then CHECKS=pass
+  else CHECKS=fail
+  fi
+fi
+echo "CHECKS=$CHECKS"
+```
+
+`not-run` means the project has no suite `suite-cmd` recognises. A `fail` or
+`not-run` blocks auto-pass in Step 4.
+
+---
+
 ## Step 2: Load Project Review Rules
 
 ```bash
@@ -93,20 +146,35 @@ shared `~/.agents/partials/review-rules.md`. The only template for this file is
 
 ---
 
-## Step 3: Spawn the Reviewer
+## Step 3: Spawn the Reviewer Passes
 
-Spawn the `reviewer` subagent with the scope named explicitly in the invocation —
-`@reviewer branch` (default) or `@reviewer slice` — and paste any project review
-rules from Step 2 into the prompt. Pass `ARTIFACT_DIR` when Step 1 resolved one:
+Every pass is a `reviewer` subagent with the model from Subagent Routing, the
+project review rules from Step 2 pasted into its prompt, and `ARTIFACT_DIR=$DIR`
+when Step 1 resolved a folder. The reviewer acquires the diff and the criteria
+itself; do not re-run the review in the main context.
 
-```
-ARTIFACT_DIR=$DIR
-```
+- **Slice scope** — one pass: `@reviewer slice`, correctness against the slice's
+  criteria plus the security frame when the diff touches it.
+- **Branch scope** — 2-3 focused `@reviewer branch` passes, spawned in parallel in
+  one message, each told to report only its focus:
+  1. **correctness and criteria** — every criterion delivered, logic and error paths,
+     plus the **Not covered** list;
+  2. **specialist frames** — only the frames the diff touches (security, logic, ML,
+     data engineering); skip this pass when it touches none;
+  3. **architecture and simplification** — the architecture and yagni partials.
 
-The reviewer reads `$ARTIFACT_DIR/plan.org` and `$ARTIFACT_DIR/board.org` for context when available, falls back to its own `artifact-dir` lookup, and skips plan context (never asks) when unresolved.
+Fewer instructions per pass keep each one sharp, and merged passes find more than
+one long pass.
 
-The reviewer acquires the diff itself and returns the review report, ending with
-the `GATE:` line. Do not re-run the review in the main context.
+---
+
+## Step 3b: Merge and Filter
+
+You, not the reviewer, decide which findings stand. Apply the **Orchestrator Filter**
+from `~/.agents/partials/review-rules.md`. On slice scope there is one pass, so skip
+the merge; the other steps still apply. Renumber the survivors and rebuild the
+report in the Output Format — human findings, Not covered, Simplification and Praise
+when present, Summary, `GATE:` line, then the closing `## Machine` YAML block.
 
 ---
 
@@ -118,40 +186,39 @@ Load the risk classifier partial:
 cat ~/.agents/partials/risk-classifier.md 2>/dev/null
 ```
 
-**Pre-check:** If the reviewer's report has any Critical or Warning findings, skip classification and escalate immediately — the artifact will have `status: has-findings` and `@ship` will block regardless.
+Auto-pass needs all three, using the filtered findings from Step 3b:
 
-Otherwise, apply the classification logic from the partial:
+1. `CHECKS=pass` (Step 1b);
+2. no Critical or Warning finding left after the filter;
+3. no escalation class or heuristic matched, after learned patterns from
+   `.agents/review.md` are applied (classification logic in the partial).
 
-1. **Check learned patterns** — if `.agents/review.md` has learned false positives,
-   check if any changed file matches
-2. **Check escalation classes** — auth, billing, schema, security, migrations, crypto
-3. **Check heuristics** — file count > 10 or changes span > 3 directories
-4. **Classify** — escalate or auto-pass
+Anything else escalates. Set `RISK` and a one-line `RISK_REASON` naming what
+decided it (the failing check, the finding ID, or the class and file).
 
 ---
 
 ## Step 5: Route the Output
 
-Based on the classification:
-
-**If escalated:**
-Show the evidence format in conversation:
+**Auto-pass** — one line in conversation, then write the artifact (Step 6):
 
 ```
-Files: <N> | Risk: <reason> | Checks: ✅/❌
+Review auto-passed. Files: <N>. Checks: pass
 ```
 
-Write the full review report to the artifact. The user can drill into the artifact
-for detail.
-
-**If auto-passed:**
-Show a one-liner in conversation:
+**Escalated, personal work** — show the user, in this order, before any AI finding
+(findings shown first anchor the reader):
 
 ```
-Review auto-passed. Files: <N>. Checks: ✅
+Files: <N> | Risk: <RISK_REASON> | Checks: <CHECKS>
+Files by risk: <escalation-class files first, tests last>
+Not covered: <the Not covered list>
+Findings: <count by severity> — see review.org
 ```
 
-Write the review report to the artifact regardless (it's the source of truth).
+**Escalated, company work** (the work folder carries `#+TICKET:` or the branch
+holds a Jira key) — show the same one-liner; the team reviews the MR, so `@ship`
+writes `RISK_REASON` and the Not covered list into the MR description.
 
 ---
 
@@ -174,31 +241,48 @@ matches HEAD:
 REVIEWED_HEAD=$(git rev-parse HEAD)
 ```
 
-Derive the status from the reviewer's findings:
+Derive the status from the reviewer's findings, and the risk from Step 4:
 
 - `STATUS=clean` — no Critical or Warning findings
 - `STATUS=has-findings` — any Critical or Warning items present
+- `RISK=auto-pass` or `RISK=escalate`
+- `RISK_REASON=<one line>` — the escalation class, heuristic or finding that decided
+  it (e.g. `touches auth: app/models/session.rb`), or `no escalation class` on auto-pass
+  — plain words, no markup, because `md2org` rejects Markdown leftovers
 
 ### With artifact folder
 
-When `ARTIFACT_DIR` is set, write the reviewer's Markdown report to a temp file and convert it with `md2org`:
+When `ARTIFACT_DIR` is set, write the Step 3b report to a temp file and convert it with `md2org`:
 
 ```bash
 REPORT_MD=$(mktemp --suffix=.md)
 cat > "$REPORT_MD" <<'EOF'
-[paste the reviewer's full Markdown report here]
+[paste the merged, filtered report from Step 3b here — human findings first, then ## Machine]
 EOF
 
 ~/.agents/bin/md2org "$REPORT_MD" "$ARTIFACT_DIR/review.org" \
   REVIEWED_HEAD="$REVIEWED_HEAD" \
-  STATUS="$STATUS" && rm -f "$REPORT_MD"
+  STATUS="$STATUS" \
+  CHECKS="$CHECKS" \
+  RISK="$RISK" \
+  RISK_REASON="$RISK_REASON" && rm -f "$REPORT_MD"
 ```
 
 `md2org` must exit 0 before you continue. On a non-zero exit it prints `file:line`
 per Markdown leftover and keeps both files: fix the lines in `$REPORT_MD` and run it
 again.
 
-The resulting `review.org` has `#+REVIEWED_HEAD:` and `#+STATUS:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
+When checks passed on a clean tree, stamp the review with the tree captured in
+Step 1b, so `@ship` can reuse it. `write` refuses if a commit landed since Step 1b,
+and a dirty tree left `TREE` empty — both leave no stamp, which is correct:
+
+```bash
+if [ "$CHECKS" = pass ] && [ -n "$TREE" ] && [ -n "${ARTIFACT_DIR:-}" ]; then
+  ~/.agents/bin/checks-stamp write "$ARTIFACT_DIR/review.org" "$TREE"
+fi
+```
+
+The resulting `review.org` has `#+REVIEWED_HEAD:`, `#+STATUS:`, `#+CHECKS:`, `#+RISK:` and `#+RISK_REASON:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
 
 If `ARTIFACT_DIR` is not set (the argument was a scope, not a slug), derive the slug from the current branch name and write the review report to `.agents/artifacts/<slug>/review.org`, or abort if a slug cannot be derived.
 

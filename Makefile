@@ -17,7 +17,7 @@ else
 STOW_FLAGS :=
 endif
 
-.PHONY: check-cmds check-pandoc link stow-gen build-claude lint-links test-plugins lint lint-skills lint-agents lint-docs test list-skills list-agents
+.PHONY: check check-cmds check-pandoc link stow-gen build-claude lint-links test-plugins lint lint-skills lint-agents lint-docs test list-skills list-agents
 
 ## Link everything into OpenCode, Claude Code and ~/.agents with stow. Edits to skills,
 ## agents, plugins, bin/ and global/AGENTS.md take effect in place; there is no deploy step.
@@ -67,6 +67,10 @@ test-plugins:
 
 ## Validate skills, agents, docs and stow links, then run the tests
 lint: check-pandoc lint-skills lint-agents lint-docs lint-links test
+
+## Full check suite: lint plus tests — what bin/suite-cmd prints in this repo and
+## what checks-stamp stamps.
+check: lint
 
 ## Validate SKILL.md files before linking
 lint-skills:

@@ -68,7 +68,7 @@ projects get a single MR at the end.
 ## Step 0: Prepare Branch (certified projects only)
 
 For certified projects, ensure the correct branch is checked out before running
-verification and review gates. After `@build`'s Step 13, HEAD may be on any slice
+verification and review gates. After `@build`'s Step 9, HEAD may be on any slice
 branch; this step normalizes to the epic branch so Steps 1-4 run deterministically.
 
 ```bash
@@ -127,6 +127,21 @@ working state), stop:
 
 > "The working tree is dirty. Commit the work first — `@build` in ad-hoc mode
 > does this — or commit by hand, then run `@ship` again."
+
+### 1a2. Reuse a Passing Stamp
+
+`@build` Step 10 (or `@review`) stamps the tree the full suite passed on. When the
+tree is unchanged, the checks already passed on exactly this code — skip to Step 2:
+
+```bash
+OUT=$(~/.agents/bin/artifact-dir "<slug from the invocation, or empty>" 2>/dev/null)
+DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
+[ -n "$DIR" ] && ~/.agents/bin/checks-stamp check "$DIR/board.org" "$DIR/review.org"
+```
+
+- **`MATCH`** — report `Checks: reused (tree <short hash> passed in @build/@review)`
+  and go to Step 2.
+- **`STALE`** or no folder — run Steps 1b–1d.
 
 ### 1b. Detect Makefile Targets
 
@@ -227,6 +242,8 @@ REVIEW_FILE="$ARTIFACT_DIR/review.org"
 if [ -f "$REVIEW_FILE" ]; then
   REVIEWED_HEAD=$(grep -m1 '^#+REVIEWED_HEAD:' "$REVIEW_FILE" | cut -d' ' -f2)
   STATUS=$(grep -m1 '^#+STATUS:' "$REVIEW_FILE" | cut -d' ' -f2)
+  RISK=$(grep -m1 '^#+RISK:' "$REVIEW_FILE" | cut -d' ' -f2)
+  RISK_REASON=$(grep -m1 '^#+RISK_REASON:' "$REVIEW_FILE" | cut -d' ' -f2-)
 else
   echo "NO_REVIEW"
 fi
@@ -552,6 +569,10 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
   # Build the description from templates/mr-description.md, filling each section
   # from the plan, the diff, and the review artifact. Include the **Breaking changes**
   # section only when the change actually breaks something — omit it otherwise.
+  # For company work, open with `Ticket: <KEY>` so the MR links the Jira ticket.
+  # Include **Review risk** only for company work (the work folder carries
+  # #+TICKET: or the branch holds a Jira key) with RISK=escalate: RISK_REASON from
+  # Step 2 and the "Not covered" list from review.org.
 
   # GitHub (gh — note --body/--base):
   if [ "$FORGE" = "github" ]; then
@@ -569,6 +590,9 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
 
 ## Test plan
 <how this was verified>
+
+## Review risk
+<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>
@@ -594,6 +618,9 @@ EOF
 
 ## Test plan
 <how this was verified>
+
+## Review risk
+<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>

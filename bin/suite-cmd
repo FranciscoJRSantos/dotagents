@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# suite-cmd — print the command that runs this project's full check suite.
+#
+# Usage: suite-cmd   (from the project root)
+#
+# With a Makefile: a check and a test target both run (`make check test`, so a
+# lint-only check target cannot stand in for the tests); check alone or test alone
+# runs that target. Without one, the stack's test runner (uv, Poetry, Bundler, npm,
+# plain pytest). Prints nothing and exits 1 when no suite is found. Callers run the
+# printed command once and act on its exit code — never chain a second command after
+# a failure, or a failing `make check` hands over to a passing `make test`.
+set -euo pipefail
+
+if [ -f Makefile ]; then
+  check=$(grep -qE '^check:' Makefile && echo 1 || true)
+  test=$(grep -qE '^test:' Makefile && echo 1 || true)
+  if [ -n "$check" ] && [ -n "$test" ]; then echo "make check test"; exit 0; fi
+  if [ -n "$check" ]; then echo "make check"; exit 0; fi
+  if [ -n "$test" ]; then echo "make test"; exit 0; fi
+fi
+if [ -f uv.lock ] || { [ -f pyproject.toml ] && grep -q '^\[tool\.uv\]' pyproject.toml; }; then
+  echo "uv run pytest"
+elif [ -f pyproject.toml ] && grep -q '^\[tool\.poetry\]' pyproject.toml; then
+  echo "poetry run pytest"
+elif [ -f Gemfile ] && grep -q rspec Gemfile; then
+  echo "bundle exec rspec"
+elif [ -f Gemfile ] && [ -d test ]; then
+  echo "bundle exec rake test"
+elif [ -f package.json ] && grep -q '"test"' package.json && ! grep -q 'no test specified' package.json; then
+  echo "npm test"
+elif [ -f pytest.ini ] || { [ -f pyproject.toml ] && grep -q '^\[tool\.pytest' pyproject.toml; }; then
+  echo "python -m pytest"
+else
+  exit 1
+fi

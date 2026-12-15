@@ -1,0 +1,12 @@
+diff --git a/shop/orders.py b/shop/orders.py
+index bb1922c..01a003d 100644
+--- a/shop/orders.py
++++ b/shop/orders.py
+@@ -8,6 +8,7 @@ def load_orders(path: Path) -> list[dict]:
+ 
+ 
+ def cancel_order(orders: list[dict], order_id: int, user_id: int) -> dict:
++    """Cancel the user's own order; raise KeyError when it does not exist."""
+     for order in orders:
+         if order["id"] == order_id:
+             if order["user_id"] != user_id:

@@ -1,0 +1,13 @@
+diff --git a/shop/cart.py b/shop/cart.py
+index 828489a..9d1cbdd 100644
+--- a/shop/cart.py
++++ b/shop/cart.py
+@@ -13,7 +13,7 @@ class Cart:
+     items: list[Item] = field(default_factory=list)
+ 
+     def add(self, item: Item) -> None:
+-        if item.quantity <= 0:
++        if item.quantity < 0:
+             raise ValueError("quantity must be positive")
+         self.items.append(item)
+ 

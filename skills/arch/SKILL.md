@@ -39,6 +39,8 @@ artifacts for detail.
 - Ticket type detection can fail for hybrid tickets (e.g. a Feature with ML evaluation components). When in doubt, ask the user rather than guessing — getting the type wrong produces a structurally mismatched plan.
 - Never invent metric values, thresholds, or acceptance criteria — if the ticket doesn't specify them, mark them as `TBD` and flag this to the user before proceeding.
 - `acli jira workitem comment create` accepts `--body-file` for ADF JSON. Always convert markdown plans to ADF before posting (Step 5 handles this).
+- Never settle a design decision the ticket or decision log leaves open BECAUSE a plan built on an invented decision is worse than no plan. Name the open decision and suggest `@spec <slug>` to resolve it first.
+- Always number acceptance criteria `AC1..n` and give every slice the `:ACS:` it delivers BECAUSE `@build` re-reads them before each test and review, and `org-check` fails a board slice without `:ACS:` when `plan.org` numbers its criteria.
 
 ---
 
@@ -50,6 +52,7 @@ artifacts for detail.
 |---|---|---|---|
 | `@arch <slug>` | `<slug>/decisions.org` | `<slug>` | none |
 | `@arch PROJ-123` | the Jira ticket, plus any log with `#+TICKET: PROJ-123` | that log's folder, else `proj-123-<summary>` | fetch + post |
+| `@arch EPIC-12` (an Epic) | the epic and its children — [Epic Mode](#epic-mode-company) | `epic-12-<summary>` | fetch; create tickets after approval |
 | `@arch` | pick from folders with `decisions.org` and no `plan.org` | the picked one | none |
 
 `~/.agents/bin/artifact-dir <slug>` resolves a folder: it prints
@@ -129,6 +132,21 @@ Extract:
 - Acceptance criteria (explicit or implied)
 - Any linked tickets or context
 
+**A Jira key means company work.** If the issue type is Epic, go to
+[Epic Mode](#epic-mode-company). Otherwise planning the ticket is mechanical — the
+team already reviewed the epic and the user approved the ticket drafts:
+
+- Plan with no approval prompt (Step 7 is skipped), and keep the ticket's numbered
+  `AC1:` criteria verbatim as the plan's Acceptance Criteria.
+- When the ticket is ambiguous, leaves a design decision open (suggest `@spec`), has
+  unnumbered or `TBD` criteria, or contradicts the code you read in Step 4, stop and ask
+  instead of guessing.
+- Post the plan summary as a Jira comment (8b) and write `board.org` (8d) with
+  `#+TICKET: <KEY>` in its header — the company marker `@build`, `@review` and `@ship`
+  read — and the ticket's criteria copied under a `* Acceptance Criteria` heading as
+  `- AC1: …` lines, so `@build` and the reviewer read them locally. Write no `plan.org`
+  (skip 8c): Jira holds the ticket and the plan comment, and a local copy would drift.
+
 ### 1c. No argument
 
 List the folders with a `decisions.org` and no `plan.org` yet — those are the
@@ -141,6 +159,68 @@ done
 ```
 
 If there are none, ask for a Jira key and continue with 1b.
+
+---
+
+## Epic Mode (company)
+
+`@arch <EPIC-KEY>` turns a team-reviewed epic into tickets `@build` can queue. The
+user's review of the ticket drafts is the gate; nothing reaches Jira before it.
+
+1. **Read** the epic, its existing children and any linked spec:
+
+   ```bash
+   acli jira workitem view EPIC-12 --json
+   acli jira workitem search --jql 'parent = EPIC-12' --paginate --json
+   ```
+
+   If the epic is a catch-all with no end condition, offer the Epic Breakdown Plan
+   (Step 3) instead and stop here.
+
+2. **Draft** `tickets.md` in the epic's folder (`DIR=.agents/artifacts/$(~/.agents/bin/slug "EPIC-12 <summary>")`,
+   after the `.agents/.gitignore` block in 8a). One section per ticket, each small
+   enough for one MR, with numbered criteria and its dependencies:
+
+   ```markdown
+   ## T1: <summary>
+   Type: Story
+   Blocks: T3
+   Description: <what and why, in the team's words>
+   Acceptance criteria:
+   - AC1: <testable condition>
+   - AC2: <testable condition>
+   Out of scope: <what this ticket does not cover>
+   ```
+
+   Lead the file with the epic's out-of-scope list and a one-line table of the
+   tickets and their `Blocks` order, so the user reviews criteria, scope and slicing
+   first. Never invent criteria the epic does not support; list open questions at the
+   top instead.
+
+   **Re-runs never duplicate.** When `tickets.md` already exists, edit it instead of
+   redrafting: keep sections that carry a key (`## T1: … (PROJ-130)`) as created, and
+   drop any new draft whose summary matches an existing child from step 1.
+
+3. **Approve** with the `question` tool: "Create these <N> tickets under EPIC-12?" —
+   *Create*, *Edit* (the user edits `tickets.md`, then ask again), *Cancel*. Only an
+   explicit *Create* goes on.
+
+4. **Create** each ticket without a key as a child of the epic, then the "blocks"
+   links. Before creating, re-read `tickets.md` and list the epic's children again;
+   skip any ticket whose summary is already a child (a crash may have created it before
+   its key was written). The body — description, `AC1:` list, out of scope — is
+   converted to ADF with this skill's `md_to_adf.py` (see 8b for `SKILL_DIR`):
+
+   ```bash
+   timeout 10 python3 "$SKILL_DIR/md_to_adf.py" "$BODY_MD" "$BODY_JSON"
+   acli jira workitem create --project <PROJ> --type Story --parent EPIC-12 \
+     --summary "<summary>" --description-file "$BODY_JSON" --json
+   # T1 blocks T3:
+   acli jira workitem link create --out <T1 key> --in <T3 key> --type Blocks --yes
+   ```
+
+   Write each new key into its heading (`## T1: <summary> (PROJ-130)`) right after its
+   create returns, and show the keys. `@build EPIC-12` then runs them as a queue.
 
 ---
 
@@ -196,9 +276,9 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 4. Evaluation — [eval script, dataset, how metrics are computed]
 
 ## Evaluation Criteria
-| Metric | Baseline | Success Threshold | Source |
-|--------|----------|-------------------|--------|
-| [metric] | [value from ticket] | [threshold from ticket] | [ticket field] |
+| AC | Metric | Baseline | Success Threshold | Source |
+|----|--------|----------|-------------------|--------|
+| AC1 | [metric] | [value from ticket] | [threshold from ticket] | [ticket field] |
 
 ## Failure Criteria and Next Steps
 - **Failure if:** [condition that clearly indicates the hypothesis is false]
@@ -226,13 +306,17 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 |----------|--------|-----------------|
 | [service/team] | [what breaks or changes] | [yes/no + notes] |
 
+## Acceptance Criteria
+- [ ] AC1: [contract condition — schema, status code or latency bound]
+- [ ] AC2: [testable condition]
+
 ## Implementation Steps
 1. [ordered steps]
 
 ## Test Plan
-- Schema contract tests: [what to validate]
-- Status code tests: [expected codes per scenario]
-- Latency regression: [threshold and measurement method]
+- Schema contract tests (AC1): [what to validate]
+- Status code tests (AC…): [expected codes per scenario]
+- Latency regression (AC…): [threshold and measurement method]
 ```
 
 ---
@@ -247,9 +331,9 @@ values (metrics, thresholds, criteria) directly from the ticket — never invent
 [What it will do after — be specific]
 
 ### Definition of Done
-[Exact, production-observable criteria — not "pipeline passes" but e.g.
-"deploy job completes in <3 min on merge to main; canary error rate stays
-below 0.1% for 10 minutes post-deploy; alert X stays silent"]
+Exact, production-observable criteria — not "pipeline passes":
+- [ ] AC1: [e.g. deploy job completes in <3 min on merge to main]
+- [ ] AC2: [e.g. canary error rate stays below 0.1% for 10 minutes post-deploy]
 
 ## Implementation Steps
 | Step | Description | Rollback point |
@@ -275,8 +359,8 @@ How to confirm this is working in production:
 [As a [role] I want [capability] so that [outcome]]
 
 ## Acceptance Criteria
-- [ ] [testable condition]
-- [ ] [testable condition]
+- [ ] AC1: [testable condition]
+- [ ] AC2: [testable condition]
 
 ## Technical Approach
 [Architecture decisions, key components, data flow]
@@ -374,7 +458,8 @@ Group the module interfaces from Step 4 into slices by dependency order:
 3. Assign each slice an ID, title, description, and mode
 
 **Slice rules:**
-- Each acceptance criterion → at least one slice that addresses it
+- Each acceptance criterion → at least one slice that addresses it; each slice lists
+  the criteria it delivers in `acs`
 - **Every slice defaults to `mode: afk`** — autonomous execution, no per-slice human gates
 - `mode: hitl` is only for work that explicitly requires human review before proceeding. Justify every `hitl` slice in its `description`; when in doubt, use `afk`
 - Slices with no blocking dependencies can run concurrently — that is derivable
@@ -389,6 +474,7 @@ slices:
     title: "Define types and schemas"
     description: "Core data types that all downstream modules depend on"
     mode: afk
+    acs: [AC1]
     blocks: [2, 3]
     blocked_by: []
     module_interfaces:
@@ -399,6 +485,7 @@ slices:
     title: "Implement business logic"
     description: "Pure domain logic for item processing"
     mode: afk
+    acs: [AC2]
     blocks: [5]
     blocked_by: [1]
     module_interfaces:
@@ -409,6 +496,7 @@ slices:
     title: "Add API endpoints"
     description: "REST endpoints for CRUD operations"
     mode: afk
+    acs: [AC2, AC3]
     blocks: [5]
     blocked_by: [1]
     module_interfaces:
@@ -421,7 +509,19 @@ slices:
 
 ## Step 7: Present for Approval
 
-Show the full plan and the Kanban board decomposition.
+Lead with what the user must judge: the acceptance criteria, the out-of-scope list,
+and the traceability from Steps 5 and 6 as one table mapping each criterion to the slice that
+delivers it and the test that proves it. Append the same table to the plan as
+`## Traceability (AC → slice → test)`, so it lands in `plan.org`:
+
+```markdown
+| AC | Slice | Test |
+|----|-------|------|
+| AC1 | 1 | `tests/test_x.py::test_y` |
+| AC2 | 2, 3 | manual: <what to check> |
+```
+
+Then show the full plan and the Kanban board decomposition.
 
 **For ML experiment and CI/CD plans only, scan success metrics and thresholds for
 placeholder values before asking for approval.** Check the Evaluation Criteria
@@ -445,6 +545,9 @@ Please provide a specific numeric threshold for each before this plan can be app
 Only show the approval prompt once all thresholds are concrete and numeric (or
 explicitly N/A with a stated reason). Feature, API QoL and Epic plans skip this
 gate — their acceptance criteria are testable conditions, not numeric thresholds.
+A company ticket (a Jira key that is not an epic) skips this approval — see 1b — and
+goes straight to Step 8 unless something made you stop and ask.
+
 The prompt names what approval does in the current mode:
 
 - **Jira key:** *"Does this plan look right? Say 'approved' to post it as a Jira comment and write `plan.org` and `board.org`, or tell me what to adjust."*
@@ -456,8 +559,10 @@ Do not write anything yet.
 
 ## Step 8: Write Artifacts
 
-The user must say "approved", "yes", "lgtm", or similar. If they ask for changes,
-revise the plan and show the updated version.
+For a slug or the Step 7 prompt, the user must say "approved", "yes", "lgtm", or
+similar; if they ask for changes, revise the plan and show the updated version. A
+company ticket (1b) writes its artifacts without waiting — it reached this step only
+because nothing made you stop and ask.
 
 Save the approved plan Markdown once. The same file feeds the Jira comment (8b)
 and `plan.org` (8c), so the two never drift:
@@ -541,9 +646,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 
 - One `* TODO Slice <N>: <title>` heading per slice, all starting as `TODO`.
 - The property drawer comes right after the heading. `:SLICE:` (never `:ID:`,
-  which org-id owns), `:MODE:` `hitl` or `afk`, `:BLOCKS:` and `:BLOCKED_BY:` as
-  space-separated slice numbers (empty when none), and `:COMMIT:` always present
-  and empty.
+  which org-id owns), `:MODE:` `afk` or `hitl`, `:BLOCKS:` and `:BLOCKED_BY:` as
+  space-separated slice numbers (empty when none), `:ACS:` as the space-separated
+  criteria the slice delivers (e.g. `AC1 AC3`), and `:COMMIT:` always present and
+  empty.
 - Then the description (justify every `afk` there) and a `** Module interfaces`
   list. Write Org markup: `=path=` and `~code~`, `*bold*`, never backticks or `**`.
 
@@ -555,9 +661,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 * TODO Slice 1: <slice title>
 :PROPERTIES:
 :SLICE: 1
-:MODE: hitl
+:MODE: afk
 :BLOCKS: 2 3
 :BLOCKED_BY:
+:ACS: AC1
 :COMMIT:
 :END:
 <what this slice delivers; for afk, why it is safe to run unattended>
@@ -568,9 +675,10 @@ holds every slice's definition and, through its TODO keywords, its state —
 * TODO Slice 2: <slice title>
 :PROPERTIES:
 :SLICE: 2
-:MODE: hitl
+:MODE: afk
 :BLOCKS:
 :BLOCKED_BY: 1
+:ACS: AC2 AC3
 :COMMIT:
 :END:
 <description>

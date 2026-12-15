@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# slice-report — validate the line a slice-builder ends each phase with.
+#
+# Usage: slice-report [--acs "AC1 AC2"] "<report line>"
+#
+# Valid lines:
+#   READY | checks pass|fail | ACs: AC1→<test>, AC2→<test>      (built, not committed)
+#   DONE <sha> | checks pass|fail | ACs: AC1→<test>, …          (committed)
+#   BLOCKED <reason>                                            (needs the user)
+# <test> is a test id, a path, or "manual"; "->" is accepted for "→". With --acs,
+# every listed criterion must be mapped (BLOCKED lines are exempt). Exits 0 when
+# valid, 1 with the reason on stderr, 2 on usage errors.
+set -euo pipefail
+
+usage() { echo 'usage: slice-report [--acs "AC1 AC2"] "<report line>"' >&2; exit 2; }
+
+acs=""
+if [ "${1:-}" = "--acs" ]; then
+  [ "$#" -ge 2 ] || usage
+  acs="$2"; shift 2
+fi
+[ "$#" -eq 1 ] || usage
+line="$1"
+
+bad() { echo "slice-report: $1: $line" >&2; exit 1; }
+
+if [[ "$line" =~ ^BLOCKED[[:space:]]+[^[:space:]] ]]; then
+  exit 0
+fi
+
+part='([^[:space:],]|\[[^]]*\])'
+pair="AC[0-9]+(→|->)$part+"
+re="^(READY|DONE [0-9a-f]{7,40}) \| checks (pass|fail) \| ACs: $pair(, $pair)*$"
+[[ "$line" =~ $re ]] || bad "not 'READY|DONE <sha> | checks pass|fail | ACs: AC1→<test>, …' or 'BLOCKED <reason>'"
+
+mapped=" "
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  id="${entry%%→*}"; id="${id%%->*}"
+  mapped="$mapped$id "
+done < <(printf '%s\n' "${line#*ACs: }" | grep -oE "$pair" || true)
+for ac in $acs; do
+  [[ "$mapped" == *" $ac "* ]] || bad "criterion $ac has no test mapping"
+done

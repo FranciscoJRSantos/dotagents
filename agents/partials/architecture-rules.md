@@ -67,5 +67,5 @@ must not stop a ship.
 A boundary becomes enforced when the project writes it down: one line in
 `.agents/review.md` promotes "noticed" (Suggestion) to "violated" (Warning).
 
-Report findings in the `## 🏛 Architecture` section of the report, each tagged
-with its severity.
+Report findings in the report's ranked `## Findings` list, tagged `[Architecture]`
+with their severity, each with a matching `## Machine` entry.

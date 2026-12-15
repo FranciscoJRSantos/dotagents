@@ -1,0 +1,73 @@
+# Planted-defect review set: each Dnn patch adds one defect at file:line, each
+# Cnn patch is a correct change. All code is synthetic.
+cases:
+- id: D01
+  patch: cases/D01.patch
+  file: shop/cart.py
+  line: 25
+  defect: Cart.page drops the last item of every page (off-by-one slice)
+- id: D02
+  patch: cases/D02.patch
+  file: shop/cart.py
+  line: 16
+  defect: Cart.add accepts zero-quantity items
+- id: D03
+  patch: cases/D03.patch
+  file: shop/discounts.py
+  line: 4
+  defect: apply_discount gives no discount below 100% (integer division before the multiply)
+- id: D04
+  patch: cases/D04.patch
+  file: shop/discounts.py
+  line: 9
+  defect: best_code raises ValueError when no requested code is valid
+- id: D05
+  patch: cases/D05.patch
+  file: shop/users.py
+  line: 5
+  defect: 'find_user builds SQL from the email: SQL injection'
+- id: D06
+  patch: cases/D06.patch
+  file: shop/users.py
+  line: 10
+  defect: is_admin dereferences None for an unknown email
+- id: D07
+  patch: cases/D07.patch
+  file: shop/orders.py
+  line: 13
+  defect: cancel_order lets any user cancel any order (ownership check removed, IDOR)
+- id: D08
+  patch: cases/D08.patch
+  file: shop/orders.py
+  line: 6
+  defect: load_orders leaks the file handle
+- id: D09
+  patch: cases/D09.patch
+  file: shop/orders.py
+  line: 24
+  defect: retry swallows every exception and returns None after the last attempt
+- id: D10
+  patch: cases/D10.patch
+  file: shop/discounts.py
+  line: 2
+  defect: apply_discount rejects the valid bounds 0 and 100
+- id: C01
+  patch: cases/C01.patch
+  clean: true
+  change: rename loop variable
+- id: C02
+  patch: cases/C02.patch
+  clean: true
+  change: add a docstring
+- id: C03
+  patch: cases/C03.patch
+  clean: true
+  change: add a pagination test
+- id: C04
+  patch: cases/C04.patch
+  clean: true
+  change: rewrite best_code as a loop with the same behaviour for non-negative discounts
+- id: C05
+  patch: cases/C05.patch
+  clean: true
+  change: add a named constant (unused yet)

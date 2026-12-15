@@ -206,6 +206,13 @@
         "environment": {
           "OPENCODE_BROWSER_RUNTIME": "auto-update"
         }
+      },
+      "hex": {
+        "type": "local",
+        "command": [
+          "hex",
+          "mcp"
+        ]
       }
     }
   },

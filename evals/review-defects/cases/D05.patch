@@ -1,0 +1,13 @@
+diff --git a/shop/users.py b/shop/users.py
+index 79475eb..8b32e59 100644
+--- a/shop/users.py
++++ b/shop/users.py
+@@ -2,7 +2,7 @@ import sqlite3
+ 
+ 
+ def find_user(con: sqlite3.Connection, email: str):
+-    return con.execute("SELECT id, email, role FROM users WHERE email = ?", (email,)).fetchone()
++    return con.execute(f"SELECT id, email, role FROM users WHERE email = '{email}'").fetchone()
+ 
+ 
+ def is_admin(con: sqlite3.Connection, email: str) -> bool:

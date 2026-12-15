@@ -27,12 +27,12 @@ Personal global rules live at `global/AGENTS.md` (gitignored; template
 
 Skills hand context to each other through `.agents/artifacts/<slug>/`:
 
-| Artifact                    | Written by  | Read by              |
-|-----------------------------|-------------|----------------------|
-| `<slug>/decisions.org`      | `@spec`     | `@arch`              |
-| `<slug>/plan.org`           | `@arch`     | `@review`, `@ship`   |
-| `<slug>/board.org`          | `@arch`     | `@build`             |
-| `<slug>/review.org`         | `@review`   | `@ship`              |
+| Artifact                    | Written by                        | Read by                        |
+|-----------------------------|-----------------------------------|--------------------------------|
+| `<slug>/decisions.org`      | `@spec`                           | `@arch`                        |
+| `<slug>/plan.org`           | `@arch`                           | `@review`, `@ship`             |
+| `<slug>/board.org`          | `@arch`                           | `@build`, `@review`, `@ship`   |
+| `<slug>/review.org`         | `@review`, `@build` (Quick lane)  | `@ship`                        |
 
 `<slug>` is the work folder name, resolved by `artifact-dir` (explicit slug, ticket
 key via `#+TICKET:`, or the only active folder). Schemas live with their owners:
@@ -47,13 +47,29 @@ the review report in `~/.agents/partials/review-rules.md`, risk classification i
 ```
 
 This is the **software factory model**: humans own specs/plans (upstream), agents
-own implementation/review (downstream). `@build` runs all slices autonomously —
-no per-slice human gates. `@review` is the HITL point, where risk classification
+own implementation/review (downstream). `@build` runs slices unattended and pauses
+only on `:MODE: hitl` slices. `@review` is the HITL point, where risk classification
 determines whether human review is needed. Conversation output is terse (1-3 lines
-of routing); detail lives in artifacts.
+of routing); detail lives in artifacts. Small changes take the Quick lane: ad-hoc
+`@build` writes `review.org` itself, so `@ship` follows directly.
 
-`@build` runs each vertical slice through Explore → RED → GREEN → REFACTOR →
-checks → inner `reviewer` → commit; see `skills/build/SKILL.md`.
+`@build` is an orchestrator that never edits code. Per slice it spawns a
+`slice-builder` child (explore → affected tests and criteria → RED → GREEN →
+refactor → checks → report), a `reviewer` child, filters the findings, relays them
+to the same builder by `sessionID`, and records the commit the builder reports as
+`DONE <sha> | checks pass | ACs: AC1→test_x` (checked by `bin/slice-report`). The
+full suite runs once at the end and is stamped by tree hash (`bin/checks-stamp`), so
+`@review` and `@ship` reuse it. See `skills/build/SKILL.md`.
+
+Where work runs:
+
+- **Same session** — interactive judgment: `@spec`, `@arch`, the findings filter,
+  approvals (through the `question` tool), MR comment editing.
+- **Child session** (`subagent`, model pinned per call, resumable by `sessionID`,
+  nesting depth 1) — slice builders, reviewer passes (2-3 in parallel on the
+  branch), `explore`.
+- **`opencode run`** — only work with no parent session or that needs config
+  isolation: handoffs, the standup automation, eval arms.
 
 ## Certified Projects
 
