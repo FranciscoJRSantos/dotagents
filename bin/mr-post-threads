@@ -10,10 +10,11 @@ preamble for the human and is never posted:
     ## app/models/user.rb:17 old      inline on line 17 of the old file (removed line)
     ## general                        a thread on the MR itself
 
-Each line is checked against the MR's diff. A line the diff does not show cannot
-carry an inline thread, so it is posted as a general thread prefixed with
-`file:line`. A comment whose body already sits at the same place is skipped. Prints
-one line per comment (inline / general / skip) with the thread URL.
+Each heading's line is checked against the MR's diff. An inline comment whose
+line the diff does not show is rejected with exit 1 before anything is posted;
+use `## general` explicitly for an MR-level thread. A comment whose body already
+sits at the same place is skipped. Prints one line per comment (inline / general /
+skip) with the thread URL.
 
 Positions use the MR's diff_refs; a context line needs both old_line and new_line,
 which is why the diff is parsed here rather than guessed. Talks to GitLab only
@@ -165,8 +166,10 @@ def main():
     diffs = glab_list("--paginate", f"{base}/diffs")
     seen = existing_notes(glab_list("--paginate", f"{base}/discussions"))
 
+    planned, unresolved = [], []
     for c in comments:
         position = None
+        where = f"{c['path']}:{c['line']}" if c["kind"] == "inline" else "MR"
         if c["kind"] == "inline":
             # A new-side comment names the file's new path, an old-side one its old
             # path; matching on the side keeps a rename from capturing another file.
@@ -183,15 +186,23 @@ def main():
                     "new_path": d["new_path"],
                     **fields,
                 }
-        where = f"{c['path']}:{c['line']}" if c["kind"] == "inline" else "MR"
-        if position:
+            else:
+                unresolved.append(f"{c['path']}:{c['line']} {c['side']}")
+        if c["kind"] == "inline" and position:
             key_line = position.get("new_line") or position.get("old_line")
             key = (position["new_path"], key_line, c["body"])
             payload, label = {"body": c["body"], "position": position}, "inline"
         else:
-            body = c["body"] if c["kind"] == "general" else f"`{where}` — {c['body']}"
-            key = (None, None, body)
-            payload, label = {"body": body}, "general"
+            key = (None, None, c["body"])
+            payload, label = {"body": c["body"]}, "general"
+        planned.append((label, where, key, payload))
+
+    if unresolved:
+        die("inline comment(s) target lines the MR diff does not show: "
+            + ", ".join(unresolved)
+            + " (use '## general' for an MR-level thread or pick a diff line)", 1)
+
+    for label, where, key, payload in planned:
         if key in seen:
             print(f"skip     {where}  (already posted)")
             continue

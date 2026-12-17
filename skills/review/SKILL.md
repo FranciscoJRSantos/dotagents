@@ -59,8 +59,8 @@ A teammate's MR skips Steps 1–6: no work folder, no stamp, no risk routing.
    Step 6 first), and the full report beside it as `review.md`.
 3. Show the user the preamble (files by risk, Not covered) and the comment count,
    then let them edit the file. Never post on your own reading of it.
-4. Preview the placement — which comments land inline and which fall back to
-   general threads:
+4. Preview placement — every comment must land as an inline thread; the dry run
+   refuses any heading whose line is not in the diff and lists it:
 
    ```bash
    ~/.agents/bin/mr-post-threads <N> --file .agents/artifacts/mr-<N>/mr-comments.md --dry-run

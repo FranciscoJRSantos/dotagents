@@ -194,11 +194,11 @@ Report what the code shows — do not soften findings.
 
 Close the human part with exactly one of these lines, before `## Machine`:
 
-If any 🔴 Critical items appear:
-**GATE: BLOCKED — Do not merge until Critical items are resolved.**
+If any 🔴 Critical or 🟡 Warning items appear:
+**GATE: BLOCKED — Resolve Critical and Warning items before merging.**
 
-If zero 🔴 Critical items:
-**GATE: CLEARED — No critical issues found.**
+If neither Critical nor Warning items appear:
+**GATE: CLEARED — No Critical or Warning issues found.**
 
 ## Orchestrator Filter
 

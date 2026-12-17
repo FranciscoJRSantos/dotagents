@@ -126,20 +126,15 @@ def test_removed_line_posts_on_the_old_side(env):
     assert pos["old_line"] == 11 and "new_line" not in pos
 
 
-def test_line_outside_the_diff_falls_back_to_a_general_comment(env):
+def test_line_outside_the_diff_is_rejected_before_posting(env):
     f = comments(
         env,
-        "## app/x.py:99 new\nFar away.\n\n## app/missing.py:1 new\nNot in the MR.\n",
+        "## app/x.py:11 new\nFine line.\n\n## app/x.py:99 new\nFar away.\n\n## app/missing.py:1 new\nNot in the MR.\n",
     )
     result = run(env, "7", "--file", f)
-    assert result.returncode == 0, result.stderr
-    bodies = posts(env)
-    assert all("position" not in b for b in bodies)
-    assert (
-        bodies[0]["body"].startswith("`app/x.py:99` — ")
-        and "Far away." in bodies[0]["body"]
-    )
-    assert "general" in result.stdout
+    assert result.returncode == 1
+    assert "app/x.py:99" in result.stderr and "app/missing.py:1" in result.stderr
+    assert posts(env) == []
 
 
 def test_general_section_posts_without_position(env):
@@ -173,11 +168,18 @@ def test_skips_a_comment_already_posted(env):
 
 
 def test_dry_run_posts_nothing(env):
-    f = comments(env, "## app/x.py:11 new\nWhy?\n\n## app/x.py:99 new\nFar.\n")
+    f = comments(env, "## app/x.py:11 new\nWhy?\n\n## general\nOverall.\n")
     result = run(env, "7", "--file", f, "--dry-run")
     assert result.returncode == 0, result.stderr
     assert posts(env) == []
     assert "inline" in result.stdout and "general" in result.stdout
+
+
+def test_dry_run_rejects_an_out_of_diff_inline_comment(env):
+    f = comments(env, "## app/x.py:99 new\nFar.\n")
+    result = run(env, "7", "--file", f, "--dry-run")
+    assert result.returncode == 1
+    assert posts(env) == []
 
 
 @pytest.mark.parametrize(
@@ -196,29 +198,58 @@ def test_missing_file_exits_2(env):
 
 
 def test_flattens_paginated_diff_pages(env):
-    other = {"old_path": "lib/y.py", "new_path": "lib/y.py", "diff": "@@ -1,1 +1,2 @@\n a\n+b\n"}
-    (env["stub"] / "diffs.pages").write_text(json.dumps(DIFFS) + "\n" + json.dumps([other]) + "\n")
+    other = {
+        "old_path": "lib/y.py",
+        "new_path": "lib/y.py",
+        "diff": "@@ -1,1 +1,2 @@\n a\n+b\n",
+    }
+    (env["stub"] / "diffs.pages").write_text(
+        json.dumps(DIFFS) + "\n" + json.dumps([other]) + "\n"
+    )
     f = comments(env, "## lib/y.py:2 new\nOn page two.\n")
     run(env, "7", "--file", f)
     assert posts(env)[0]["position"]["new_path"] == "lib/y.py"
 
 
 def test_rename_matches_new_and_old_paths_by_side(env):
-    renamed = {"old_path": "app/old.py", "new_path": "app/x.py", "diff": "@@ -1,2 +1,2 @@\n keep\n-gone\n+here\n"}
-    modified = {"old_path": "app/x.py", "new_path": "app/z.py", "diff": "@@ -5,1 +5,1 @@\n-was\n+now\n"}
+    renamed = {
+        "old_path": "app/old.py",
+        "new_path": "app/x.py",
+        "diff": "@@ -1,2 +1,2 @@\n keep\n-gone\n+here\n",
+    }
+    modified = {
+        "old_path": "app/x.py",
+        "new_path": "app/z.py",
+        "diff": "@@ -5,1 +5,1 @@\n-was\n+now\n",
+    }
     (env["stub"] / "diffs.json").write_text(json.dumps([modified, renamed]))
     f = comments(env, "## app/x.py:2 new\nNew side.\n\n## app/x.py:5 old\nOld side.\n")
     run(env, "7", "--file", f)
     new_pos, old_pos = (b["position"] for b in posts(env))
-    assert (new_pos["old_path"], new_pos["new_path"], new_pos["new_line"]) == ("app/old.py", "app/x.py", 2)
-    assert (old_pos["old_path"], old_pos["new_path"], old_pos["old_line"]) == ("app/x.py", "app/z.py", 5)
+    assert (new_pos["old_path"], new_pos["new_path"], new_pos["new_line"]) == (
+        "app/old.py",
+        "app/x.py",
+        2,
+    )
+    assert (old_pos["old_path"], old_pos["new_path"], old_pos["old_line"]) == (
+        "app/x.py",
+        "app/z.py",
+        5,
+    )
 
 
 def test_deleted_file_and_no_newline_marker(env):
-    deleted = {"old_path": "app/dead.py", "new_path": "app/dead.py", "deleted_file": True,
-               "diff": "@@ -1,2 +0,0 @@\n-a\n-b\n\\ No newline at end of file\n"}
-    tail = {"old_path": "app/t.py", "new_path": "app/t.py",
-            "diff": "@@ -1,1 +1,2 @@\n-x\n\\ No newline at end of file\n+x\n+y\n"}
+    deleted = {
+        "old_path": "app/dead.py",
+        "new_path": "app/dead.py",
+        "deleted_file": True,
+        "diff": "@@ -1,2 +0,0 @@\n-a\n-b\n\\ No newline at end of file\n",
+    }
+    tail = {
+        "old_path": "app/t.py",
+        "new_path": "app/t.py",
+        "diff": "@@ -1,1 +1,2 @@\n-x\n\\ No newline at end of file\n+x\n+y\n",
+    }
     (env["stub"] / "diffs.json").write_text(json.dumps([deleted, tail]))
     f = comments(env, "## app/dead.py:2 old\nWhy delete?\n\n## app/t.py:2 new\nTail.\n")
     run(env, "7", "--file", f)

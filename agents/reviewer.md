@@ -62,6 +62,8 @@ Do not let the MR title or description influence severity ratings. Assess the di
 
 ### Additional PR checks
 
+- Read the MR's existing discussions before reviewing and skip findings another reviewer already raised; when a finding reinforces an existing thread, say so in that thread instead of opening a duplicate.
+- Run the project's lint and tests, or check the MR's CI status, before reporting checks green — state which checks you ran and which you only read from the MR description.
 - Flag breaking changes to public interfaces without version bumping or deprecation notice.
 - Verify the MR description accurately describes what changed.
 
