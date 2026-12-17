@@ -233,64 +233,18 @@
     },
     "llamared": {
       "name": "Llama.cpp (Redlight)",
+      "env": ["LLAMARED_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "https://nuc.tail4d6ef.ts.net/v1",
-        "apiKey": "redlightteam"
+        "baseURL": "https://nuc.tail4d6ef.ts.net/v1"
       },
       "models": {
         "qwen4-35b-a3b": {
           "modelID": "Qwen4-35B-A3B",
           "name": "Qwen4 35B-A3B",
-          "capabilities": {
-            "tools": true,
-            "input": [
-              "text",
-              "image"
-            ],
-            "output": [
-              "text"
-            ]
-          },
           "limit": {
-            "context": 655360,
-            "output": 262144
-          }
-        },
-        "qwen3.8-27b": {
-          "modelID": "Qwen3.8-27B",
-          "name": "Qwen3.8 27B",
-          "capabilities": {
-            "tools": true,
-            "input": [
-              "text",
-              "image"
-            ],
-            "output": [
-              "text"
-            ]
-          },
-          "limit": {
-            "context": 262144,
-            "output": 98304
-          }
-        },
-        "inkling-2-mini": {
-          "modelID": "Inkling-2-Mini",
-          "name": "Inkling 2 Mini",
-          "capabilities": {
-            "tools": true,
-            "input": [
-              "text",
-              "image"
-            ],
-            "output": [
-              "text"
-            ]
-          },
-          "limit": {
-            "context": 447744,
-            "output": 262144
+            "context": 786432,
+            "output": 131072
           }
         }
       }
