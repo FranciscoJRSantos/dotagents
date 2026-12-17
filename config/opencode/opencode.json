@@ -166,6 +166,11 @@
       "action": "skill.use",
       "resource": "computer-use",
       "effect": "deny"
+    },
+    {
+      "action": "skill.use",
+      "resource": "grill-me",
+      "effect": "deny"
     }
   ],
   "mcp": {
