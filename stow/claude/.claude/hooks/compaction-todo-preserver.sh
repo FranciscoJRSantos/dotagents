@@ -1,1 +1,0 @@
-../../../../config/claude/hooks/compaction-todo-preserver.sh

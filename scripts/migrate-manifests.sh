@@ -22,8 +22,6 @@ TARGETS=(
   "$HOME/.config/opencode/skills"
   "$HOME/.config/opencode/agents"
   "$HOME/.config/opencode/plugins"
-  "$HOME/.claude/skills"
-  "$HOME/.claude/agents"
   "$HOME/.agents"
 )
 
@@ -32,10 +30,9 @@ PRE_STOW_BACKUP="${PRE_STOW_BACKUP:-$HOME/.local/state/dotagents-pre-stow/$(date
 # source_for <target> <name> — the repo path a deployed entry was copied from.
 source_for() {
   case "$1" in
-    "$HOME/.config/opencode/skills" | "$HOME/.claude/skills") echo "$ROOT/skills/$2" ;;
+    "$HOME/.config/opencode/skills") echo "$ROOT/skills/$2" ;;
     "$HOME/.config/opencode/agents") echo "$ROOT/agents/$2" ;;
     "$HOME/.config/opencode/plugins") echo "$ROOT/plugins/$2" ;;
-    "$HOME/.claude/agents") echo "$ROOT/build/claude-agents/$2" ;;
     "$HOME/.agents") case "$2" in partials) echo "$ROOT/agents/partials" ;; *) echo "$ROOT/$2" ;; esac ;;
   esac
 }

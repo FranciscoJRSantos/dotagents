@@ -1,8 +1,8 @@
 """Tests for `make link`: stow packages replace the manifest-based deploy.
 
 Each test copies the repo sources into tmp_path and runs make there with HOME
-pointed at a throwaway home, so the live ~/.config, ~/.claude and ~/.agents are
-never touched.
+pointed at a throwaway home, so the live ~/.config and ~/.agents are never
+touched.
 """
 
 import os
@@ -73,9 +73,7 @@ def seed_old_deploy(repo, home):
     agents = sorted(p.name for p in (repo / "agents").glob("*.md"))
     for target, names, src in [
         (oc / "skills", skills, repo / "skills"),
-        (cl / "skills", skills, repo / "skills"),
         (oc / "agents", agents, repo / "agents"),
-        (cl / "agents", agents, repo / "agents"),
     ]:
         target.mkdir(parents=True)
         for n in names:
@@ -87,7 +85,7 @@ def seed_old_deploy(repo, home):
     (oc / "plugins/.personal-agents-manifest").write_text("bg-tasks\n")
     (oc / "plugins/third-party.ts").symlink_to("/nonexistent/third-party.ts")
     (oc / "AGENTS.md").write_text("old deployed rules\n")
-    (cl / "skills/synced").mkdir()
+    (cl / "skills/synced").mkdir(parents=True)
     (cl / "skills/synced/keep.txt").write_text("harness-owned")
     (ag / "bin").mkdir(parents=True)
     shutil.copy(repo / "bin/slug", ag / "bin/slug")
@@ -103,20 +101,15 @@ def test_link_replaces_deploy_with_resolving_symlinks(env):
     r = make(repo, home, "link")
     assert r.returncode == 0, r.stdout + r.stderr
 
-    oc, cl, ag = home / ".config/opencode", home / ".claude", home / ".agents"
-    for skills_dir in (oc / "skills", cl / "skills"):
-        for skill in (repo / "skills").iterdir():
-            link = skills_dir / skill.name
-            assert link.is_symlink(), link
-            assert link.resolve() == skill.resolve()
-            assert (link / "SKILL.md").exists()
+    oc, ag = home / ".config/opencode", home / ".agents"
+    for skill in (repo / "skills").iterdir():
+        link = oc / "skills" / skill.name
+        assert link.is_symlink(), link
+        assert link.resolve() == skill.resolve()
+        assert (link / "SKILL.md").exists()
     assert (oc / "agents/reviewer.md").resolve() == (
         repo / "agents/reviewer.md"
     ).resolve()
-    assert (cl / "agents/reviewer.md").resolve() == (
-        repo / "build/claude-agents/reviewer.md"
-    ).resolve()
-    assert "model: inherit" in (cl / "agents/reviewer.md").read_text()
     assert (oc / "plugins/bg-tasks").resolve() == (repo / "plugins/bg-tasks").resolve()
     assert (oc / "AGENTS.md").resolve() == (repo / "global/AGENTS.md").resolve()
     assert (ag / "bin/slug").resolve() == (repo / "bin/slug").resolve()
@@ -124,18 +117,14 @@ def test_link_replaces_deploy_with_resolving_symlinks(env):
     assert (oc / "opencode.json").resolve() == (
         repo / "config/opencode/opencode.json"
     ).resolve()
-    assert (cl / "settings.json").resolve() == (
-        repo / "config/claude/settings.json"
-    ).resolve()
-    assert (cl / "hooks/auto-lint-on-edit.sh").resolve() == (
-        repo / "config/claude/hooks/auto-lint-on-edit.sh"
-    ).resolve()
 
     # real directories are kept (no folding), so harness-owned entries stay out of the repo
-    for d in (oc / "skills", cl / "skills", oc / "agents", cl / "agents", ag / "bin"):
+    for d in (oc / "skills", oc / "agents", ag / "bin"):
         assert d.is_dir() and not d.is_symlink(), d
     # manifests are retired
     assert not list(home.rglob(".personal-agents-manifest"))
+    # ~/.claude is not a stow target
+    assert not [p for p in (home / ".claude").rglob("*") if p.is_symlink()]
 
 
 def test_link_leaves_unmanaged_entries_alone(env):
@@ -166,9 +155,7 @@ def test_relink_removes_links_of_deleted_sources(env):
     (repo / "agents/reviewer.md").unlink()
     assert make(repo, home, "link").returncode == 0
     assert not (home / ".config/opencode/skills/ship").is_symlink()
-    assert not (home / ".claude/skills/ship").is_symlink()
     assert not (home / ".config/opencode/agents/reviewer.md").is_symlink()
-    assert not (home / ".claude/agents/reviewer.md").is_symlink()
     dangling = [p for p in home.rglob("*") if p.is_symlink() and not p.exists()]
     assert dangling == []
 
@@ -224,9 +211,9 @@ def test_hostile_manifest_entries_delete_nothing_outside_the_target(env):
     seed_old_deploy(repo, home)
     precious = home / "precious"
     precious.write_text("keep me")
-    sibling = home / ".claude/skills/../sibling-dir"
+    sibling = home / ".config/opencode/skills/../sibling-dir"
     sibling.mkdir()
-    manifest = home / ".claude/skills/.personal-agents-manifest"
+    manifest = home / ".config/opencode/skills/.personal-agents-manifest"
     manifest.write_text(manifest.read_text() + "../../precious\n..\n../sibling-dir\n")
     r = make(repo, home, "link")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -239,8 +226,8 @@ def test_symlinked_target_dir_is_refused(env):
     repo, home = env
     seed_old_deploy(repo, home)
     real = home / "elsewhere"
-    shutil.move(home / ".claude/agents", real)
-    (home / ".claude/agents").symlink_to(real)
+    shutil.move(home / ".config/opencode/agents", real)
+    (home / ".config/opencode/agents").symlink_to(real)
     r = make(repo, home, "link")
     assert r.returncode != 0
     assert "symlink" in r.stdout + r.stderr
@@ -267,8 +254,8 @@ def test_edited_deployed_copy_is_backed_up_not_deleted(env):
 
 def test_unmanaged_file_colliding_with_a_link_fails_loudly(env):
     repo, home = env
-    (home / ".claude/agents").mkdir(parents=True)
-    (home / ".claude/agents/reviewer.md").write_text("hand made")
+    (home / ".config/opencode/agents").mkdir(parents=True)
+    (home / ".config/opencode/agents/reviewer.md").write_text("hand made")
     r = make(repo, home, "link")
     assert r.returncode != 0
-    assert (home / ".claude/agents/reviewer.md").read_text() == "hand made"
+    assert (home / ".config/opencode/agents/reviewer.md").read_text() == "hand made"

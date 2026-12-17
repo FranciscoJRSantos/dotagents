@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lint-stow-links.sh — Fail when a symlink under stow/ does not resolve.
 #
-# Run after gen-stow.sh and build-claude.sh (`make lint-links` does both).
+# Run after gen-stow.sh (`make lint-links` does that first).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

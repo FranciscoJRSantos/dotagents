@@ -9,8 +9,7 @@ agents/<name>.md         ← one agent per file
 ```
 
 `make link` stows skills, agents, plugins, harness config (`config/`) and the shared `bin/` and `partials/` into
-OpenCode, Claude Code and `~/.agents/` as symlinks (edits apply in place),
-generating the Claude Code agent variants into `build/claude-agents/`.
+OpenCode and `~/.agents/` as symlinks (edits apply in place).
 Personal global rules live at `global/AGENTS.md` (gitignored; template
 `global/AGENTS.md.example`). See the [README](README.md) for the targets and the
 `make link` / `make lint` commands.

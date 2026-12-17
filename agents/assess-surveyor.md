@@ -30,7 +30,7 @@ You are a staff engineer doing a read-only technical survey of one repository fo
 ## Gotchas
 
 - Never modify anything outside `.agents/**` BECAUSE the repo under survey belongs to a team that did not ask for changes.
-- Always write files with shell heredocs (`cat > file <<'EOF'`) BECAUSE the Claude variant of this agent has no Edit or Write tool.
+- Always write files with shell heredocs (`cat > file <<'EOF'`) BECAUSE this agent's edit permission is denied, so the shell is its only way to write.
 - Never put raw log lines, payloads or data values in a finding BECAUSE reports may reach Confluence and the data can be PHI; quote code and config only.
 - Always read the hotspot list before any other file BECAUSE churn plus many authors finds the real debt faster than a directory walk.
 - Always cite `path:line` for every finding and interface-sheet entry BECAUSE the verifier drops anything without a citation.

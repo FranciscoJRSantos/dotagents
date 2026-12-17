@@ -602,14 +602,12 @@ acli jira workitem comment --help
 ```
 
 Then convert the plan to Atlassian Document Format (ADF) and post it. The converter
-sits beside this `SKILL.md`. Claude Code substitutes `${CLAUDE_SKILL_DIR}` in the
-skill content, while OpenCode exposes no such substitution, so fall back to its
-deployed path:
+sits beside this `SKILL.md`; OpenCode exposes no skill-directory substitution, so
+use its deployed path:
 
 ```bash
 # Resolve this skill's directory
-SKILL_DIR="${CLAUDE_SKILL_DIR}"
-[ -n "$SKILL_DIR" ] || SKILL_DIR="$HOME/.config/opencode/skills/arch"
+SKILL_DIR="$HOME/.config/opencode/skills/arch"
 
 # Convert to ADF JSON, guarding against a converter hang
 PLAN_JSON=$(mktemp)

@@ -185,8 +185,7 @@ After the Summary section, close with exactly one of:
 ````
 
 The agent's `name` comes from its filename — never add a `name:` field. Use an
-OpenCode model id (e.g. `opencode-go/qwen3.7-plus`); `make link` generates the Claude
-Code variant with `model: inherit` and a `tools` list derived from `permissions`.
+OpenCode model id (e.g. `opencode-go/qwen3.7-plus`).
 
 ---
 

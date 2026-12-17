@@ -96,9 +96,9 @@ lunch gap.
 ## Step 4: Read the day's sessions
 
 ```bash
-SKILL_DIR="${CLAUDE_SKILL_DIR:-${OPENCODE_SKILL_DIR:-}}"
+SKILL_DIR="${OPENCODE_SKILL_DIR:-}"
 if [ -z "$SKILL_DIR" ] || [ ! -f "$SKILL_DIR/sessions.py" ]; then
-  for d in "$HOME/.pi/agent/skills/log-hours" "$HOME/.claude/skills/log-hours" "$HOME/.config/opencode/skills/log-hours"; do
+  for d in "$HOME/.pi/agent/skills/log-hours" "$HOME/.config/opencode/skills/log-hours"; do
     [ -f "$d/sessions.py" ] && SKILL_DIR="$d" && break
   done
 fi

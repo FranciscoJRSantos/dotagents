@@ -2,7 +2,7 @@
 name: handoff
 description: >
   Compact the current conversation into a handoff document so a fresh agent
-  (in Claude Code or OpenCode) can continue the work. When a work folder is
+  can continue the work. When a work folder is
   active, writes to <slug>/handoffs/<timestamp>.org; otherwise falls back to
   .agents/handoffs/<timestamp>.org, syncs .agents/STATE.org, and in OpenCode
   opens the next session on the handoff. Use when the user says "handoff", "write a handoff",

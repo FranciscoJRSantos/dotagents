@@ -1,1 +1,0 @@
-../../../../build/claude-agents/slice-builder.md

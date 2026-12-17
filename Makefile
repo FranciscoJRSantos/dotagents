@@ -6,9 +6,6 @@ AGENTS_SRC         := agents
 ARTIFACT_DIR_CALLERS := $(GLOBAL_SKILLS)/arch/SKILL.md $(GLOBAL_SKILLS)/build/SKILL.md $(GLOBAL_SKILLS)/review/SKILL.md $(GLOBAL_SKILLS)/ship/SKILL.md \
   $(GLOBAL_SKILLS)/handoff/SKILL.md $(GLOBAL_SKILLS)/assess/SKILL.md $(GLOBAL_SKILLS)/reporting/SKILL.md
 
-## Generated Claude Code agent variants (gitignored build output, linked by stow/claude).
-CLAUDE_AGENTS_BUILD := build/claude-agents
-
 ## Set DRY_RUN=1 to preview what `make link` would change (stow -n, migration dry run).
 DRY_RUN ?=
 ifeq ($(DRY_RUN),1)
@@ -17,27 +14,23 @@ else
 STOW_FLAGS :=
 endif
 
-.PHONY: check check-cmds check-pandoc link stow-gen build-claude lint-links test-plugins lint lint-skills lint-agents lint-docs test list-skills list-agents
+.PHONY: check check-cmds check-pandoc link stow-gen lint-links test-plugins lint lint-skills lint-agents lint-docs test list-skills list-agents
 
-## Link everything into OpenCode, Claude Code and ~/.agents with stow. Edits to skills,
+## Link everything into OpenCode and ~/.agents with stow. Edits to skills,
 ## agents, plugins, bin/ and global/AGENTS.md take effect in place; there is no deploy step.
 ## --no-folding keeps the live skills/ and agents/ dirs real, so harness-owned entries
 ## (synced/, third-party plugin files) never land inside this repo.
-link: check-cmds stow-gen build-claude
+link: check-cmds stow-gen
 	@scripts/migrate-manifests.sh $(if $(filter 1,$(DRY_RUN)),--dry-run)
-	@cd stow && stow $(STOW_FLAGS) --no-folding -R -t "$(HOME)" opencode claude agents-home \
+	@cd stow && stow $(STOW_FLAGS) --no-folding -R -t "$(HOME)" opencode agents-home \
 		$(if $(filter 1,$(DRY_RUN)),|| echo "NOTE  stow conflicts above are expected until the old copies are removed by a real make link")
 
 ## Regenerate stow/ from the repo sources (a deleted skill or agent drops out of stow/).
 stow-gen:
 	@scripts/gen-stow.sh
 
-## Claude Code variants of the agents (frontmatter rebuilt) → build/claude-agents/.
-build-claude:
-	@scripts/build-claude.sh "$(AGENTS_SRC)" "$(CLAUDE_AGENTS_BUILD)"
-
 ## Every link under stow/ must resolve.
-lint-links: stow-gen build-claude
+lint-links: stow-gen
 	@scripts/lint-stow-links.sh
 
 ## Fail before anything is written when a required tool is missing.
@@ -165,45 +158,6 @@ lint-agents:
 		echo "OK    .agents/.gitignore snippet identical"; \
 	fi; \
 	rm -rf "$$tmp"; \
-	echo ""; \
-	echo "=== Checking generated Claude agent variants ==="; \
-	gen=$$(mktemp -d); \
-	if ! scripts/build-claude.sh "$(AGENTS_SRC)" "$$gen" >/dev/null 2>&1; then \
-		echo "FAIL  could not generate Claude agent variants"; \
-		ok=false; \
-	else \
-		for f in "$$gen"/*.md; do \
-			[ -e "$$f" ] || continue; \
-			agent=$$(basename "$$f" .md); \
-			fm=$$(sed -n '1,/^---$$/p' "$$f"); \
-			if [ "$$(echo "$$fm" | yq eval 'select(di==0) | .name')" != "$$agent" ]; then \
-				echo "FAIL  $$agent: generated 'name' missing or wrong"; \
-				ok=false; \
-				continue; \
-			fi; \
-			desc=$$(echo "$$fm" | yq eval 'select(di==0) | .description // ""' | grep -v '^null$$' | head -1); \
-			if [ -z "$$desc" ] || [ "$$desc" = '""' ]; then \
-				echo "FAIL  $$agent: generated 'description' missing"; \
-				ok=false; \
-				continue; \
-			fi; \
-			if [ "$$(echo "$$fm" | yq eval 'select(di==0) | .model')" != "inherit" ]; then \
-				echo "FAIL  $$agent: generated model must be 'inherit'"; \
-				ok=false; \
-				continue; \
-			fi; \
-			tools=$$(echo "$$fm" | yq eval 'select(di==0) | .tools'); \
-			for t in Read Grep Glob; do \
-				echo "$$tools" | grep -qw "$$t" || { echo "FAIL  $$agent: generated tools missing $$t"; ok=false; }; \
-			done; \
-			if echo "$$fm" | grep -q 'opencode-go/'; then \
-				echo "FAIL  $$agent: generated variant still references an OpenCode model"; \
-				ok=false; \
-			fi; \
-			echo "OK    $$agent"; \
-		done; \
-	fi; \
-	rm -rf "$$gen"; \
 	$$ok
 
 ## Check slash-command references across AGENTS.md, every skill and every agent
