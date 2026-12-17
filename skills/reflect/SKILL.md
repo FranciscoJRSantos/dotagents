@@ -11,8 +11,8 @@ description: >
 
 # Reflect Skill
 
-One read-only pass over the user's memory stores, auto-dream runs and recent
-harness commits. `collect.py` gathers the mechanical facts; the model turns them
+One read-only pass over the user's memory stores, the week's sessions in every
+OpenCode project, auto-dream runs and recent harness commits. `collect.py` gathers the mechanical facts; the model turns them
 into a short note with concrete memory-hygiene actions and at most five
 evidence-backed harness proposals. Nothing is applied: the user reads the note
 and decides.
@@ -66,8 +66,10 @@ python3 -I "$SKILL_DIR/collect.py" --days "$DAYS" --repo "$REPO"
 
 ## Step 3: Draft harness proposals
 
-- Use `Recent memories` (feedback/user), `Dreams`, `Plugin warnings/errors` and
-  `Harness activity` as evidence. Pick at most 5 changes to skills, agents,
+- Use `Recent memories` (feedback/user), `Sessions (all projects)`, `Skill use`,
+  `Tool errors`, `Correction-shaped prompts`, `Dreams`, `Plugin warnings/errors` and
+  `Harness activity` as evidence. A correction the user had to repeat across
+  sessions or projects is the strongest signal; cite it as `<date> <project> "<title>"`. Pick at most 5 changes to skills, agents,
   `global/AGENTS.md` or `~/.config/opencode` that fix a repeated failure or a
   contradicted rule; read the target file and cite its `path:line`. Prefer
   deleting or correcting an existing rule over adding a new one.
@@ -85,7 +87,7 @@ mkdir -p "$REPO/.agents/notes"
 ~/.agents/bin/md2org - "$REPO/.agents/notes/reflect-$(date +%F).org" <<'EOF'
 # Reflect <YYYY-MM-DD>
 
-Window: <N> days · <total> memories across <M> stores
+Window: <N> days · <total> memories across <M> stores · <S> sessions across <P> projects
 
 ## Memory hygiene
 - DELETE <store>/<file> — <reason> (evidence: <file:line>)

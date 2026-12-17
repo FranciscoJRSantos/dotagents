@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Collect read-only facts for @reflect: memory stores, auto-dream runs, harness git activity.
+"""Collect read-only facts for @reflect: memory stores, sessions across every OpenCode
+project, auto-dream runs, harness git activity.
 
 Usage: python3 -I collect.py [--days N] [--repo PATH]
 
@@ -12,9 +13,12 @@ import glob
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+
+OPENCODE_DB = "~/.local/share/opencode/opencode.db"
 
 STATUS_WORDS = re.compile(
     r"\b(complete[ds]?|implemented|merged|cleared|done|status log)\b", re.I
@@ -107,9 +111,124 @@ def cap(items, limit, fmt):
     return lines
 
 
+CORRECTION = re.compile(
+    r"^\s*(no\b|nope|don'?t|do not|stop|wrong|that'?s not|not what|why did you|"
+    r"you (didn'?t|forgot|missed|should)|i said|again\b|undo|revert)",
+    re.I,
+)
+SUBAGENT_PROMPT = "You are a subagent spawned by another session"
+
+
+def session_facts(db_path, cutoff):
+    """Per-project session activity, skill use, tool errors and correction-shaped
+    prompts across every OpenCode project, read-only. Returns None without a DB."""
+    path = Path(db_path).expanduser()
+    if not path.exists():
+        return None
+    since = int(cutoff.timestamp() * 1000)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        projects = conn.execute(
+            """
+            select coalesce(p.name, p.worktree), count(*),
+                   sum(s.parent_id is null), sum(s.parent_id is not null),
+                   sum(s.idle_outcome in ('failed', 'interrupted')), round(sum(s.cost), 2)
+            from session_v2 s join project p on p.id = s.project_id
+            where s.time_updated >= ?
+            group by 1 order by 2 desc
+            """,
+            (since,),
+        ).fetchall()
+        skills = conn.execute(
+            """
+            select json_extract(data, '$.state.input.id'), count(*)
+            from session_part
+            where type = 'tool' and json_extract(data, '$.name') = 'skill'
+              and time_created >= ?
+            group by 1 order by 2 desc
+            """,
+            (since,),
+        ).fetchall()
+        tool_errors = conn.execute(
+            """
+            select json_extract(data, '$.name'), count(*)
+            from session_part
+            where type = 'tool' and json_extract(data, '$.state.status') = 'error'
+              and time_created >= ?
+            group by 1 order by 2 desc
+            """,
+            (since,),
+        ).fetchall()
+        prompts = conn.execute(
+            """
+            select m.time_created, coalesce(p.name, p.worktree), s.title,
+                   json_extract(m.data, '$.text')
+            from session_message m
+            join session_v2 s on s.id = m.session_id
+            join project p on p.id = s.project_id
+            where m.type = 'user' and s.parent_id is null and m.time_created >= ?
+            order by m.time_created
+            """,
+            (since,),
+        ).fetchall()
+    finally:
+        conn.close()
+    corrections = [
+        (dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc), proj, title, text)
+        for ms, proj, title, text in prompts
+        if text and not text.startswith(SUBAGENT_PROMPT) and CORRECTION.search(text)
+    ]
+    return {
+        "projects": projects,
+        "skills": skills,
+        "tool_errors": tool_errors,
+        "prompts": len(prompts),
+        "corrections": corrections,
+    }
+
+
+def print_sessions(facts):
+    print("## Sessions (all projects)")
+    if facts is None:
+        print("- OpenCode DB not found")
+        print("")
+        return
+    print("| Project | Sessions | Top-level | Subagent | Failed/interrupted | Cost |")
+    print("|---|---|---|---|---|---|")
+    for name, total, top, sub, bad, cost in facts["projects"][:15]:
+        print(
+            f"| {os.path.basename(str(name))} | {total} | {top} | {sub} | {bad} | {cost} |"
+        )
+    print("")
+    print("## Skill use")
+    print("- " + (", ".join(f"{s} {n}" for s, n in facts["skills"]) or "none"))
+    print("")
+    print("## Tool errors")
+    print(
+        "- " + (", ".join(f"{t} {n}" for t, n in facts["tool_errors"][:15]) or "none")
+    )
+    print("")
+    corrections = facts["corrections"]
+    print(
+        f"## Correction-shaped prompts ({len(corrections)} of {facts['prompts']} human prompts)"
+    )
+    if not corrections:
+        print("- none")
+    for when, proj, title, text in corrections[-25:]:
+        line = " ".join(text.split())[:160]
+        print(
+            f'- {when.strftime("%Y-%m-%d")} {os.path.basename(str(proj))} "{title}": {line}'
+        )
+    print("")
+
+
 def find_repo(start):
     for parent in [start, *start.parents]:
-        if (parent / "skills").is_dir() and (parent / "agents").is_dir() and (parent / "global").is_dir():
+        if (
+            (parent / "skills").is_dir()
+            and (parent / "agents").is_dir()
+            and (parent / "global").is_dir()
+        ):
             return parent
     return None
 
@@ -124,7 +243,10 @@ def main():
     here = Path(__file__).resolve()
     repo = Path(args.repo).expanduser().resolve() if args.repo else find_repo(here)
     if repo is None:
-        print("collect.py: harness repo not found from skill path; pass --repo", file=sys.stderr)
+        print(
+            "collect.py: harness repo not found from skill path; pass --repo",
+            file=sys.stderr,
+        )
         return 2
     if args.print_repo:
         print(repo)
@@ -254,6 +376,8 @@ def main():
         if issues:
             print(f"- {key}: " + "; ".join(issues))
     print("")
+
+    print_sessions(session_facts(OPENCODE_DB, cutoff))
 
     print("## Dreams")
     runs, problems = scan_logs(state_root, cutoff)
