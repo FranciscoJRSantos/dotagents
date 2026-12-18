@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 GLOBAL_DIR = Path(__file__).parent.parent / "global"
-FILES = [GLOBAL_DIR / "AGENTS.md.example", GLOBAL_DIR / "AGENTS.md"]  # AGENTS.md is gitignored
+FILES = [
+    GLOBAL_DIR / "AGENTS.md.example",
+    GLOBAL_DIR / "AGENTS.md",
+]  # AGENTS.md is gitignored
 
 
 def section(text: str, heading: str) -> str:
@@ -40,7 +43,40 @@ def test_conversation_style_has_shapes_and_example(rules):
 
 def test_conversation_style_sits_before_model_routing(rules):
     headings = re.findall(r"^## (.+)$", rules, re.M)
-    assert headings.index("Self-correction") < headings.index("Conversation Style") < headings.index("Model routing")
+    assert (
+        headings.index("Self-correction")
+        < headings.index("Conversation Style")
+        < headings.index("Model routing")
+    )
+
+
+def test_completion_report_and_worklist_sections(rules):
+    headings = re.findall(r"^## (.+)$", rules, re.M)
+    assert (
+        headings.index("Conversation Style")
+        < headings.index("Completion report")
+        < headings.index("Worklist")
+        < headings.index("Model routing")
+    )
+    report = section(rules, "Completion report")
+    for piece in (
+        "**Summary**",
+        "**Why**",
+        "**Decisions taken**",
+        "**Decisions needed**",
+        "### Q1. <title>",
+        "**What changes**",
+        "**How to see it**",
+        "**Impact**",
+        "**Suggestion**",
+        'Say "letsgo" to approve all default decisions.',
+        "**Task list (<list id>)**",
+        "worklist_list",
+    ):
+        assert piece in report, piece
+    worklist = section(rules, "Worklist")
+    for tool in ("worklist_add", "worklist_update", "worklist_list", "worklist_clean"):
+        assert tool in worklist, tool
 
 
 def test_model_routing_keeps_company_code_off_opencode_go(rules):
