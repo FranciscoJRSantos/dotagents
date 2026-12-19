@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { cleanup } from "./cleanup.ts"
 import { close, idea, reopen } from "./lifecycle.ts"
 import type { Outcome } from "./lifecycle.ts"
 import { loadRoots, rootsPath } from "./roots.ts"
@@ -26,6 +27,7 @@ const USAGE = [
   '       work close <repo>/<slug> <shipped|dropped|parked> [--reason "..."]',
   "       work reopen <repo>/<slug>",
   '       work idea "<title>" [--repo <path|name>] [--parent <key>]',
+  "       work cleanup [--dry-run]",
 ].join("\n")
 
 function errorMessage(err: unknown): string {
@@ -163,6 +165,22 @@ async function main(argv: string[]): Promise<number> {
       const result = reopen(positionals[0], { roots: roots.cfg })
       for (const notice of result.notices) process.stdout.write(`${notice}\n`)
       process.stdout.write(`${result.id}: reopened\n`)
+      return 0
+    }
+
+    if (cmd === "cleanup") {
+      const unknown = rest.filter((arg) => arg !== "--dry-run")
+      if (unknown.length > 0) {
+        console.error(`work: unknown argument: ${unknown[0]}`)
+        return 2
+      }
+      const roots = readRoots()
+      if (!roots.ok) {
+        console.error(roots.message)
+        return 2
+      }
+      const report = cleanup({ roots: roots.cfg, dryRun: rest.includes("--dry-run") })
+      process.stdout.write(`${report.summary}\n`)
       return 0
     }
 
