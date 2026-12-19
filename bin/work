@@ -7,6 +7,7 @@
 #        work reopen <repo>/<slug>
 #        work idea "<title>" [--repo <path|name>] [--parent <key>]
 #        work cleanup [--dry-run]
+#        work migrate [--dry-run] [--root R]
 #
 # Reads ~/.config/work-index/roots.json (plane -> root paths) and lists every
 # work folder under those roots with its derived state and flags.

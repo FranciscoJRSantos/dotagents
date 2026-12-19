@@ -108,7 +108,12 @@ function namedBy(branch: string, token: string): boolean {
   return re.test(branch)
 }
 
-function workBranchMerged(repo: string, branch: string, item: Item): boolean {
+function workBranchMerged(
+  repo: string,
+  branch: string,
+  ticketValue: string | null,
+  slugValue: string,
+): boolean {
   const refs = git(repo, [
     "for-each-ref",
     "--format=%(objectname) %(refname)",
@@ -117,8 +122,8 @@ function workBranchMerged(repo: string, branch: string, item: Item): boolean {
   ])
   if (!refs) return false
   const branchTip = git(repo, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`])
-  const ticket = item.ticket?.toLowerCase() ?? ""
-  const slug = item.slug.toLowerCase()
+  const ticket = ticketValue?.toLowerCase() ?? ""
+  const slug = slugValue.toLowerCase()
   const candidates: Array<{ ref: string; lower: string }> = []
   for (const line of refs.split("\n").filter(Boolean)) {
     const [sha, ref] = line.split(" ", 2)
@@ -149,6 +154,33 @@ function workBranchMerged(repo: string, branch: string, item: Item): boolean {
 }
 
 /**
+ * All slices DONE/SKIPPED (with at least one DONE), and either every DONE
+ * commit is an ancestor of the default branch or a branch named after the
+ * ticket or slug is merged into it. Takes parsed slices so migration can
+ * simulate closability before writing converted boards.
+ */
+export function slicesClosable(
+  repo: string,
+  slices: Slice[],
+  ticket: string | null,
+  slug: string,
+): boolean {
+  const done = slices.filter((s) => s.status === "DONE")
+  const terminal = done.length + slices.filter((s) => s.status === "SKIPPED").length
+  if (slices.length === 0 || done.length === 0 || terminal !== slices.length) return false
+
+  const branch = defaultBranch(repo)
+  if (!branch) return false
+
+  const commitsOk = done.every(
+    (s) => SHA_RE.test(s.commit) && isAncestor(repo, s.commit, branch),
+  )
+  if (commitsOk) return true
+
+  return workBranchMerged(repo, branch, ticket, slug)
+}
+
+/**
  * All slices DONE, and either every slice commit is an ancestor of the default
  * branch or a branch named after the ticket or slug is merged into it.
  */
@@ -164,17 +196,5 @@ export function isClosable(item: Item, repo: string): boolean {
     return false
   }
   const slices = parseBoard(text, path.endsWith(".org"))
-  const done = slices.filter((s) => s.status === "DONE")
-  const terminal = done.length + slices.filter((s) => s.status === "SKIPPED").length
-  if (slices.length === 0 || done.length === 0 || terminal !== slices.length) return false
-
-  const branch = defaultBranch(repo)
-  if (!branch) return false
-
-  const commitsOk = done.every(
-    (s) => SHA_RE.test(s.commit) && isAncestor(repo, s.commit, branch),
-  )
-  if (commitsOk) return true
-
-  return workBranchMerged(repo, branch, item)
+  return slicesClosable(repo, slices, item.ticket, item.slug)
 }

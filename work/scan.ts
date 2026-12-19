@@ -287,7 +287,7 @@ export function findRepos(root: string): string[] {
   return out
 }
 
-function isWorktreeAgents(repo: string): boolean {
+export function isWorktreeAgents(repo: string): boolean {
   const agents = join(repo, ".agents")
   let st
   try {
