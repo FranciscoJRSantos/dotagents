@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""board-check — validate board.md against the fixed line-oriented slice shape.
+
+Usage: board-check <board.md>
+
+Each slice is `## Slice N: <title>` followed by a `- key: value` list with the
+keys status, mode, blocks, blocked_by, acs and commit. Prints file:line per
+violation and exits 1; exits 0 when valid; exits 2 on a missing file or usage.
+
+Checks: missing key, bad status (TODO DOING DONE SKIPPED), bad mode (afk hitl),
+non-numeric blocks/blocked_by, slice numbering gaps, and an empty acs when the
+sibling plan numbers its criteria.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+REQUIRED = ("status", "mode", "blocks", "blocked_by", "acs", "commit")
+STATUSES = {"TODO", "DOING", "DONE", "SKIPPED"}
+MODES = {"afk", "hitl"}
+SLICE_RE = re.compile(r"^## Slice (\d+): (.+?)\s*$")
+SLICE_LIKE_RE = re.compile(r"^## Slice\b")
+KEY_RE = re.compile(r"^- ([A-Za-z_][A-Za-z0-9_]*):\s?(.*)$")
+NUMS_RE = re.compile(r"^\d+(?: \d+)*$")
+AC_RE = re.compile(
+    r"^\s*(?:- (?:\[[ X-]\] )?AC\d+(?: \([^)]*\))?:|\|\s*AC\d+\s*\|)"
+)
+
+
+def plan_numbers_acs(board):
+    folder = Path(board).parent
+    for name in ("plan.md", "plan.org"):
+        plan = folder / name
+        if plan.is_file():
+            return any(AC_RE.match(line) for line in plan.read_text().splitlines())
+    return False
+
+
+def parse_slices(lines):
+    slices = []
+    current = None
+    for idx, line in enumerate(lines, start=1):
+        if line.startswith("## "):
+            if current is not None:
+                slices.append(current)
+                current = None
+            m = SLICE_RE.match(line)
+            if m:
+                current = {
+                    "num": int(m.group(1)),
+                    "line": idx,
+                    "keys": {},
+                    "duplicates": [],
+                }
+            elif SLICE_LIKE_RE.match(line):
+                slices.append({"bad_heading": line, "line": idx})
+            continue
+        if current is None:
+            continue
+        m = KEY_RE.match(line)
+        if m:
+            key, value = m.group(1), m.group(2).strip()
+            if key in REQUIRED:
+                if key in current["keys"]:
+                    current["duplicates"].append((key, idx))
+                else:
+                    current["keys"][key] = (value, idx)
+    if current is not None:
+        slices.append(current)
+    return slices
+
+
+def validate(path):
+    lines = Path(path).read_text().splitlines()
+    violations = []
+    slices = parse_slices(lines)
+    requires_acs = plan_numbers_acs(path)
+    expected = 1
+
+    for sl in slices:
+        if "bad_heading" in sl:
+            violations.append(f"{path}:{sl['line']}: malformed slice heading: {sl['bad_heading']}")
+            continue
+        num, hline, keys = sl["num"], sl["line"], sl["keys"]
+        if num != expected:
+            violations.append(
+                f"{path}:{hline}: slice numbering: expected Slice {expected}, found Slice {num}"
+            )
+        expected = num + 1
+
+        for key in REQUIRED:
+            if key not in keys:
+                violations.append(f"{path}:{hline}: slice {num} missing key: {key}")
+
+        for key, lno in sl["duplicates"]:
+            violations.append(f"{path}:{lno}: slice {num} duplicate key: {key}")
+
+        for key, (value, lno) in keys.items():
+            label = f"{path}:{lno}:"
+            if key == "status" and value not in STATUSES:
+                violations.append(f"{label} slice {num} bad status: {value or '(empty)'}")
+            elif key == "mode" and value not in MODES:
+                violations.append(f"{label} slice {num} bad mode: {value or '(empty)'}")
+            elif key in ("blocks", "blocked_by") and value and not NUMS_RE.match(value):
+                violations.append(f"{label} slice {num} non-numeric {key}: {value}")
+            elif key == "acs" and requires_acs and not value:
+                violations.append(
+                    f"{label} slice {num} has no acs (plan numbers its criteria)"
+                )
+    return violations
+
+
+def main(argv):
+    if len(argv) != 1:
+        print("usage: board-check <board.md>", file=sys.stderr)
+        return 2
+    path = argv[0]
+    if not Path(path).is_file():
+        print(f"board-check: no such file: {path}", file=sys.stderr)
+        return 2
+    violations = validate(path)
+    for line in violations:
+        print(line)
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

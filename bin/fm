@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""fm — read and write the flat `key: scalar` YAML frontmatter subset.
+
+Usage: fm get <file> <key>
+       fm set <file> <key> <value>
+       fm keys <file>
+
+`get` prints the value and exits 0, or exits 1 when the key is absent or empty.
+`set` updates or adds the key, creating the frontmatter block when absent; an
+empty value removes the key, and the block when no keys remain.
+`keys` prints one key per line. A missing file exits 2.
+"""
+
+import re
+import sys
+
+KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def parse(text):
+    """Return (fields, body): fields is a list of [key, value] pairs in file order."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        return [], text
+    for i in range(1, len(lines)):
+        if lines[i].rstrip("\r\n") == "---":
+            fields = []
+            for raw in lines[1:i]:
+                line = raw.rstrip("\r\n")
+                if ":" not in line:
+                    continue
+                key, _, value = line.partition(":")
+                key = key.strip()
+                if not KEY_RE.match(key):
+                    continue
+                fields.append([key, unquote(value.strip())])
+            return fields, "".join(lines[i + 1 :])
+    raise ValueError("unclosed frontmatter")
+
+
+def unquote(value):
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1]
+    return value
+
+
+def format_value(value):
+    if value != value.strip() or any(c in value for c in ':#"\'') or value[0] in "-?[]{}&*!|>%@`":
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
+
+
+def serialize(fields, body):
+    kept = [(k, v) for k, v in fields if v != ""]
+    if not kept:
+        return body
+    header = "".join(f"{k}: {format_value(v)}\n" for k, v in kept)
+    return f"---\n{header}---\n{body}"
+
+
+def read_file(path):
+    try:
+        return open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        print(f"fm: no such file: {path}", file=sys.stderr)
+        sys.exit(2)
+
+
+def parse_file(path):
+    text = read_file(path)
+    try:
+        return parse(text)
+    except ValueError:
+        print(f"fm: unclosed frontmatter in {path}", file=sys.stderr)
+        sys.exit(2)
+
+
+def get_field(fields, key):
+    for k, v in fields:
+        if k == key:
+            return v
+    return None
+
+
+def main(argv):
+    if len(argv) >= 1 and argv[0] == "get" and len(argv) == 3:
+        fields, _ = parse_file(argv[1])
+        value = get_field(fields, argv[2])
+        if not value:
+            return 1
+        print(value)
+        return 0
+    if len(argv) >= 1 and argv[0] == "set" and len(argv) == 4:
+        path, key, value = argv[1], argv[2], argv[3]
+        if not KEY_RE.match(key):
+            print(f"fm: invalid key: {key}", file=sys.stderr)
+            return 2
+        if "\n" in value or "\r" in value:
+            print("fm: value must be a single line", file=sys.stderr)
+            return 2
+        fields, body = parse_file(path)
+        for pair in fields:
+            if pair[0] == key:
+                pair[1] = value
+                break
+        else:
+            if value == "":
+                return 0
+            fields.append([key, value])
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(serialize(fields, body))
+        return 0
+    if len(argv) >= 1 and argv[0] == "keys" and len(argv) == 2:
+        fields, _ = parse_file(argv[1])
+        for key, value in fields:
+            if value != "":
+                print(key)
+        return 0
+    print("usage: fm get <file> <key> | fm set <file> <key> <value> | fm keys <file>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

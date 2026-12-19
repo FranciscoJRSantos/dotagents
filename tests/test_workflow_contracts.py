@@ -300,3 +300,30 @@ def test_build_runs_the_jira_queue_with_one_authorisation():
 
 def test_ship_links_the_ticket_in_company_mrs():
     assert "Ticket:" in read("skills/ship/templates/mr-description.md")
+
+
+# --- AC3 (D5): board.md template passes board-check ----------------------------------
+
+
+def board_md_template(arch: str) -> str:
+    marker = "```markdown\n# Board: <title>"
+    assert marker in arch, "board.md template missing from skills/arch/SKILL.md"
+    body = arch.split(marker, 1)[1].split("\n```", 1)[0]
+    return "# Board: <title>" + body + "\n"
+
+
+def test_arch_board_md_template_passes_board_check(tmp_path):
+    import subprocess
+
+    template = board_md_template(read("skills/arch/SKILL.md"))
+    assert "## Slice 1:" in template and "## Slice 2:" in template
+    for key in ("status", "mode", "blocks", "blocked_by", "acs", "commit"):
+        assert f"- {key}:" in template, key
+    board = tmp_path / "board.md"
+    board.write_text(template)
+    result = subprocess.run(
+        [str(ROOT / "bin" / "board-check"), str(board)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

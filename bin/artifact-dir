@@ -3,13 +3,15 @@
 #
 # Usage: artifact-dir [slug]     (run from the project root)
 #
-# Order: explicit slug → ticket key in the branch matched against #+TICKET:
-# (active folders first, archived only when no active one matches) → the only
-# folder in .agents/artifacts/. Steps 1–2 also search .agents/archive/ and move
-# a match back (REOPENED). Step 3 never looks there. Several matches in one step
-# give AMBIGUOUS rather than a silent pick.
+# Order: explicit slug → ticket key in the branch matched against frontmatter
+# `ticket:` in Markdown folders and #+TICKET: in Org folders (active folders
+# first, archived only when no active one matches) → the only folder in
+# .agents/artifacts/. Steps 1–2 also search .agents/archive/ and move a match
+# back (REOPENED; an Org folder also prints LEGACY ORG: <slug> so the caller can
+# convert it). Step 3 never looks there. Several matches in one step give
+# AMBIGUOUS rather than a silent pick.
 #
-# stdout, exit 0:  [REOPENED: <slug>]  then  ARTIFACT_DIR=.agents/artifacts/<slug>
+# stdout, exit 0:  [REOPENED: <slug>] [LEGACY ORG: <slug>] then ARTIFACT_DIR=.agents/artifacts/<slug>
 # stdout, exit 1:  NONE | AMBIGUOUS: <slug> <slug>... | NOT FOUND: <slug>
 # stderr:          LEGACY LAYOUT warning when flat legacy files exist (read-only)
 set -euo pipefail
@@ -60,12 +62,19 @@ if [ "$legacy" = true ]; then
   echo "LEGACY LAYOUT: run scripts/agents-layout.sh reorganize . (legacy files are ignored)" >&2
 fi
 
+is_legacy_org() {
+  [ -n "$(find -H "$1" -maxdepth 1 -type f -name '*.org' -print -quit 2>/dev/null)" ]
+}
+
 resolve() {
   local slug="$1"
   if [ ! -d "$A/$slug" ] && [ -d "$R/$slug" ]; then
     mkdir -p "$A"
     mv "$R/$slug" "$A/$slug"
     echo "REOPENED: $slug"
+    if is_legacy_org "$A/$slug"; then
+      echo "LEGACY ORG: $slug"
+    fi
   fi
   echo "ARTIFACT_DIR=$A/$slug"
   exit 0
@@ -80,10 +89,28 @@ if [ -n "$SLUG" ]; then
   exit 1
 fi
 
-# folders_with_ticket <root> — sorted folder names under <root> holding #+TICKET: $TICKET
+# folders_with_ticket <root> — sorted folder names under <root> whose Markdown
+# frontmatter has ticket: $TICKET or whose Org files have #+TICKET: $TICKET
 folders_with_ticket() {
-  grep -lx "#+TICKET: $TICKET" "$1"/*/*.org 2>/dev/null |
-    xargs -r -n1 dirname | xargs -r -n1 basename | sort -u || true
+  local root="$1" f
+  {
+    grep -lx "#+TICKET: $TICKET" "$root"/*/*.org 2>/dev/null || true
+    for f in "$root"/*/*.md; do
+      [ -f "$f" ] || continue
+      awk -v t="$TICKET" '
+        NR == 1 { if ($0 != "---") exit; next }
+        /^---[[:space:]]*$/ { exit }
+        {
+          line = $0
+          sub(/^ticket:[[:space:]]*/, "", line)
+          if (line == $0) next
+          sub(/[[:space:]]*$/, "", line)
+          if (line ~ /^".*"$/ || line ~ /^\047.*\047$/) line = substr(line, 2, length(line) - 2)
+          if (line == t) { print FILENAME; exit }
+        }
+      ' "$f"
+    done
+  } | xargs -r -n1 dirname | xargs -r -n1 basename | sort -u || true
 }
 
 # one_or_ambiguous <names> — resolve a single name; report several as AMBIGUOUS

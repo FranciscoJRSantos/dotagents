@@ -691,6 +691,39 @@ Then check it, and fix any reported line before finishing:
 ~/.agents/bin/org-check "$DIR/board.org"
 ```
 
+#### `board.md` shape
+
+The board moves to Markdown with frontmatter (`ticket:`, `parent:`). Its slices
+keep a fixed, line-oriented shape — `@build` updates `- status:` and `- commit:`
+with line edits, and `~/.agents/bin/board-check` validates it:
+
+```markdown
+# Board: <title>
+
+## Slice 1: <slice title>
+- status: TODO
+- mode: afk
+- blocks: 2 3
+- blocked_by:
+- acs: AC1
+- commit:
+
+<what this slice delivers; for afk, why it is safe to run unattended>
+
+### Module interfaces
+- `<path>` — <public interface>. Tests: <test boundaries>
+
+## Slice 2: <slice title>
+- status: TODO
+- mode: afk
+- blocks:
+- blocked_by: 1
+- acs: AC2 AC3
+- commit:
+
+<description>
+```
+
 `@build` reads `plan.org` and `board.org` from this folder to pick and resume
 slices. Run `/clear` before `@build` to start implementation in a fresh context
 window.

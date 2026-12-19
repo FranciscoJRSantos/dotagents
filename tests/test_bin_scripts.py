@@ -380,7 +380,8 @@ def test_artifact_dir_reopens_archived_explicit_slug(tmp_path):
     result = run("artifact-dir", "shipped", cwd=repo)
     assert result.returncode == 0
     assert (
-        result.stdout == "REOPENED: shipped\nARTIFACT_DIR=.agents/artifacts/shipped\n"
+        result.stdout
+        == "REOPENED: shipped\nLEGACY ORG: shipped\nARTIFACT_DIR=.agents/artifacts/shipped\n"
     )
     assert (repo / ".agents/artifacts/shipped/decisions.org").is_file()
     assert not (repo / ".agents/archive/shipped").exists()
@@ -394,7 +395,64 @@ def test_artifact_dir_reopens_archived_ticket_match(tmp_path):
     assert result.returncode == 0
     assert (
         result.stdout
-        == "REOPENED: proj-5-thing\nARTIFACT_DIR=.agents/artifacts/proj-5-thing\n"
+        == "REOPENED: proj-5-thing\nLEGACY ORG: proj-5-thing\nARTIFACT_DIR=.agents/artifacts/proj-5-thing\n"
+    )
+
+
+def work_md(repo, slug, where="artifacts", ticket=None, body="Body.\n"):
+    d = repo / ".agents" / where / slug
+    d.mkdir(parents=True)
+    front = "---\n" + (f"ticket: {ticket}\n" if ticket else "") + "---\n"
+    (d / "decisions.md").write_text(front + body)
+    return d
+
+
+def test_artifact_dir_matches_ticket_in_active_markdown_frontmatter(tmp_path):
+    repo = git_repo(tmp_path, branch="feat/PROJ-42-login")
+    work_md(repo, "alpha")
+    work_md(repo, "login-redirect", ticket="PROJ-42")
+    result = run("artifact-dir", cwd=repo)
+    assert result.returncode == 0
+    assert result.stdout == "ARTIFACT_DIR=.agents/artifacts/login-redirect\n"
+
+
+def test_artifact_dir_ignores_a_ticket_line_in_the_markdown_body(tmp_path):
+    repo = git_repo(tmp_path, branch="feat/PROJ-42-login")
+    work_md(repo, "decoy", body="ticket: PROJ-42\n")
+    work_md(repo, "login-redirect", ticket="PROJ-42")
+    result = run("artifact-dir", cwd=repo)
+    assert result.returncode == 0
+    assert result.stdout == "ARTIFACT_DIR=.agents/artifacts/login-redirect\n"
+
+
+def test_artifact_dir_matching_two_markdown_folders_is_ambiguous(tmp_path):
+    repo = git_repo(tmp_path, branch="feat/PROJ-42-login")
+    work_md(repo, "login-b", ticket="PROJ-42")
+    work_md(repo, "login-a", ticket="PROJ-42")
+    result = run("artifact-dir", cwd=repo)
+    assert result.returncode == 1
+    assert result.stdout == "AMBIGUOUS: login-a login-b\n"
+
+
+def test_artifact_dir_matches_archived_markdown_ticket_without_a_legacy_note(tmp_path):
+    repo = git_repo(tmp_path, branch="feat/PROJ-42-login")
+    work_md(repo, "login-old", where="archive", ticket="PROJ-42")
+    result = run("artifact-dir", cwd=repo)
+    assert result.returncode == 0
+    assert (
+        result.stdout
+        == "REOPENED: login-old\nARTIFACT_DIR=.agents/artifacts/login-old\n"
+    )
+
+
+def test_artifact_dir_reopened_org_folder_is_reported_as_legacy_org(tmp_path):
+    repo = git_repo(tmp_path, branch="feat/PROJ-42-login")
+    work(repo, "login-old", where="archive", ticket="PROJ-42")
+    result = run("artifact-dir", cwd=repo)
+    assert result.returncode == 0
+    assert (
+        result.stdout == "REOPENED: login-old\nLEGACY ORG: login-old\n"
+        "ARTIFACT_DIR=.agents/artifacts/login-old\n"
     )
 
 
@@ -651,9 +709,7 @@ def test_handoff_session_outside_opencode_prints_the_manual_step(tmp_path):
     repo = git_repo(tmp_path / "repo")
     env = fake_opencode_env(tmp_path, session_id=None)
     (repo / "x.org").write_text("x")
-    result = run_env(
-        "handoff-session", "x.org", "next", cwd=repo, env=env
-    )
+    result = run_env("handoff-session", "x.org", "next", cwd=repo, env=env)
     assert result.returncode == 0
     assert "Read " in result.stdout and "x.org" in result.stdout
     assert not (tmp_path / "call.json").exists()
@@ -663,9 +719,7 @@ def test_handoff_session_unknown_session_falls_back_to_the_manual_step(tmp_path)
     repo = git_repo(tmp_path / "repo")
     env = fake_opencode_env(tmp_path, session_id="ses_missing")
     (repo / "x.org").write_text("x")
-    result = run_env(
-        "handoff-session", "x.org", "next", cwd=repo, env=env
-    )
+    result = run_env("handoff-session", "x.org", "next", cwd=repo, env=env)
     assert result.returncode == 0
     assert "Read " in result.stdout
     assert not (tmp_path / "call.json").exists()
@@ -702,9 +756,12 @@ def test_handoff_session_child_gets_no_session_id_and_the_right_slug(tmp_path):
     handoff.parent.mkdir()
     handoff.write_text("x")
     env = fake_opencode_env(tmp_path)
-    (tmp_path / "opencode").write_text(FAKE_OPENCODE.replace(
-        '"pwd": os.environ.get("PWD")',
-        '"pwd": os.environ.get("PWD"), "sid": os.environ.get("OPENCODE_SESSION_ID")'))
+    (tmp_path / "opencode").write_text(
+        FAKE_OPENCODE.replace(
+            '"pwd": os.environ.get("PWD")',
+            '"pwd": os.environ.get("PWD"), "sid": os.environ.get("OPENCODE_SESSION_ID")',
+        )
+    )
     run_env("handoff-session", handoff, "next", cwd=repo, env=env)
     call = wait_for(tmp_path / "call.json")
     assert call["sid"] is None
@@ -728,7 +785,13 @@ def test_handoff_session_from_a_worktree_resolves_through_the_shared_agents(tmp_
     handoff.write_text("x")
     run("artifact-dir", cwd=wt)
     env = fake_opencode_env(tmp_path)
-    result = run_env("handoff-session", ".agents/artifacts/feat/handoffs/h.org", "next", cwd=wt, env=env)
+    result = run_env(
+        "handoff-session",
+        ".agents/artifacts/feat/handoffs/h.org",
+        "next",
+        cwd=wt,
+        env=env,
+    )
     assert result.returncode == 0, result.stderr
     call = wait_for(tmp_path / "call.json")
     assert call["argv"][call["argv"].index("--title") + 1] == "feat: next"
@@ -785,14 +848,18 @@ def test_org_check_fails_a_board_slice_without_acs_when_the_plan_defines_acs(tmp
 def test_org_check_passes_a_board_whose_slices_all_carry_acs(tmp_path):
     (tmp_path / "plan.org").write_text(PLAN_WITH_ACS)
     board = write_board(
-        tmp_path, ":ACS: AC1\n", ":ACS: AC1 AC2\n",
+        tmp_path,
+        ":ACS: AC1\n",
+        ":ACS: AC1 AC2\n",
         keywords="#+SUITE_SECONDS: 12\n#+CHECKS_PASSED_TREE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
     )
     result = run("org-check", board)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("plan", [None, "#+TITLE: Plan: x\n\n** Acceptance Criteria\n- [ ] a criterion\n"])
+@pytest.mark.parametrize(
+    "plan", [None, "#+TITLE: Plan: x\n\n** Acceptance Criteria\n- [ ] a criterion\n"]
+)
 def test_org_check_does_not_require_acs_without_numbered_plan_criteria(tmp_path, plan):
     if plan is not None:
         (tmp_path / "plan.org").write_text(plan)
@@ -819,3 +886,252 @@ def test_org_check_detects_criteria_numbered_in_an_ml_table(tmp_path):
 def test_org_check_ignores_criteria_mentioned_in_prose(tmp_path):
     (tmp_path / "plan.org").write_text("- AC1 is delivered later\n")
     assert run("org-check", write_board(tmp_path, "")).returncode == 0
+
+
+# ── fm ─────────────────────────────────────────────────────────────────
+
+
+def test_fm_set_creates_frontmatter_and_get_round_trips(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("# Heading\n\nBody.\n")
+    result = run("fm", "set", note, "ticket", "PROJ-42")
+    assert result.returncode == 0, result.stderr
+    assert note.read_text() == "---\nticket: PROJ-42\n---\n# Heading\n\nBody.\n"
+    got = run("fm", "get", note, "ticket")
+    assert got.returncode == 0
+    assert got.stdout == "PROJ-42\n"
+
+
+def test_fm_set_updates_one_key_and_leaves_fields_and_body_untouched(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\nparent: old\n---\nbody\nmore\n")
+    result = run("fm", "set", note, "ticket", "PROJ-2")
+    assert result.returncode == 0, result.stderr
+    assert note.read_text() == "---\nticket: PROJ-2\nparent: old\n---\nbody\nmore\n"
+
+
+def test_fm_set_omits_an_empty_value(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\nparent: p\n---\nbody\n")
+    result = run("fm", "set", note, "parent", "")
+    assert result.returncode == 0, result.stderr
+    assert note.read_text() == "---\nticket: PROJ-1\n---\nbody\n"
+    assert run("fm", "get", note, "parent").returncode == 1
+
+
+def test_fm_set_drops_frontmatter_when_no_key_remains(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\n---\nbody\n")
+    result = run("fm", "set", note, "ticket", "")
+    assert result.returncode == 0, result.stderr
+    assert note.read_text() == "body\n"
+
+
+def test_fm_set_empty_value_on_missing_key_is_a_noop(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("body\n")
+    assert run("fm", "set", note, "parent", "").returncode == 0
+    assert note.read_text() == "body\n"
+
+
+def test_fm_get_missing_key_exits_1_without_output(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\n---\nbody\n")
+    result = run("fm", "get", note, "parent")
+    assert result.returncode == 1
+    assert result.stdout == ""
+
+
+def test_fm_keys_lists_the_frontmatter_keys_in_order(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\nparent: p\n---\nbody\n")
+    result = run("fm", "keys", note)
+    assert result.returncode == 0
+    assert result.stdout == "ticket\nparent\n"
+
+
+def test_fm_keys_without_frontmatter_prints_nothing(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("body\n")
+    result = run("fm", "keys", note)
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("cmd", [("get", "ticket"), ("set", "ticket", "X"), ("keys",)])
+def test_fm_missing_file_fails(tmp_path, cmd):
+    note = tmp_path / "absent.md"
+    result = run("fm", cmd[0], note, *cmd[1:])
+    assert result.returncode == 2
+    assert result.stderr
+    assert not note.exists()
+
+
+@pytest.mark.parametrize("cmd", [("get", "ticket"), ("set", "ticket", "X"), ("keys",)])
+def test_fm_unclosed_frontmatter_fails_and_leaves_the_file_unchanged(tmp_path, cmd):
+    note = tmp_path / "note.md"
+    note.write_text("---\nticket: PROJ-1\nbody\n")
+    result = run("fm", cmd[0], note, *cmd[1:])
+    assert result.returncode == 2
+    assert "unclosed frontmatter" in result.stderr
+    assert note.read_text() == "---\nticket: PROJ-1\nbody\n"
+
+
+def test_fm_round_trips_a_value_with_a_colon(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("body\n")
+    assert run("fm", "set", note, "title", "Plan: thing").returncode == 0
+    got = run("fm", "get", note, "title")
+    assert got.returncode == 0
+    assert got.stdout == "Plan: thing\n"
+
+
+# ── board-check ────────────────────────────────────────────────────────
+
+VALID_BOARD_MD = """---
+ticket: PROJ-1
+---
+
+# Board: Test
+
+## Slice 1: First
+- status: TODO
+- mode: afk
+- blocks: 2
+- blocked_by:
+- acs: AC1
+- commit:
+
+What slice 1 delivers.
+
+## Slice 2: Second
+- status: DONE
+- mode: hitl
+- blocks:
+- blocked_by: 1
+- acs: AC2
+- commit: abc1234
+"""
+
+BOARD_MD_SLICE = """## Slice {n}: Title {n}
+- status: {status}
+- mode: afk
+- blocks: {blocks}
+- blocked_by:
+- acs: {acs}
+- commit:
+"""
+
+
+def write_board_md(folder, slices, plan=None):
+    body = "# Board: Test\n\n"
+    for n, fields in enumerate(slices, start=1):
+        values = {"status": "TODO", "blocks": "", "acs": f"AC{n}"}
+        values.update(fields)
+        body += BOARD_MD_SLICE.format(n=n, **values)
+    board = folder / "board.md"
+    board.write_text(body)
+    if plan is not None:
+        (folder / "plan.md").write_text(plan)
+    return board
+
+
+def test_board_check_accepts_a_valid_board(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(VALID_BOARD_MD)
+    result = run("board-check", board)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "key", ["status", "mode", "blocks", "blocked_by", "acs", "commit"]
+)
+def test_board_check_flags_a_missing_key(tmp_path, key):
+    board = write_board_md(tmp_path, [{}])
+    lines = [l for l in board.read_text().splitlines() if not l.startswith(f"- {key}:")]
+    board.write_text("\n".join(lines) + "\n")
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert f"{board}:3:" in result.stdout
+    assert key in result.stdout
+
+
+def test_board_check_flags_a_bad_status(tmp_path):
+    board = write_board_md(tmp_path, [{"status": "STARTED"}])
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert f"{board}:4:" in result.stdout
+    assert "status" in result.stdout
+
+
+@pytest.mark.parametrize("key", ["blocks", "blocked_by"])
+def test_board_check_flags_non_numeric_blocks(tmp_path, key):
+    board = write_board_md(tmp_path, [{key: "two"}] if key == "blocks" else [{}])
+    if key == "blocked_by":
+        board.write_text(
+            board.read_text().replace("- blocked_by:", "- blocked_by: one")
+        )
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert f"{board}:" in result.stdout
+    assert key in result.stdout
+
+
+def test_board_check_flags_a_slice_numbering_gap(tmp_path):
+    board = write_board_md(tmp_path, [{}, {}])
+    board.write_text(board.read_text().replace("## Slice 2:", "## Slice 3:"))
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert f"{board}:10:" in result.stdout
+    assert "Slice 2" in result.stdout or "numbering" in result.stdout
+
+
+PLAN_MD_WITH_ACS = """# Plan: x
+
+## Acceptance Criteria
+- [ ] AC1: first criterion
+- [ ] AC2: second criterion
+"""
+
+
+def test_board_check_requires_acs_when_the_plan_numbers_criteria(tmp_path):
+    board = write_board_md(tmp_path, [{"acs": ""}], plan=PLAN_MD_WITH_ACS)
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert f"{board}:" in result.stdout
+    assert "acs" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "plan", [None, "# Plan: x\n\n## Acceptance Criteria\n- [ ] a criterion\n"]
+)
+def test_board_check_does_not_require_acs_without_numbered_plan_criteria(
+    tmp_path, plan
+):
+    board = write_board_md(tmp_path, [{"acs": ""}], plan=plan)
+    assert run("board-check", board).returncode == 0
+
+
+def test_board_check_flags_a_duplicate_key(tmp_path):
+    board = write_board_md(tmp_path, [{}])
+    board.write_text(
+        board.read_text().replace(
+            "- status: TODO\n", "- status: TODO\n- status: DONE\n"
+        )
+    )
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert "duplicate" in result.stdout and "status" in result.stdout
+
+
+def test_board_check_flags_a_malformed_slice_heading(tmp_path):
+    board = write_board_md(tmp_path, [{}])
+    board.write_text(board.read_text().replace("## Slice 1: Title 1", "## Slice 1"))
+    result = run("board-check", board)
+    assert result.returncode == 1
+    assert "malformed" in result.stdout
+
+
+def test_board_check_missing_file_exits_2(tmp_path):
+    result = run("board-check", tmp_path / "absent.md")
+    assert result.returncode == 2
