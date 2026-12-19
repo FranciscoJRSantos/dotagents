@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# work — the work index CLI.
+#
+# Usage: work scan [--json]
+#
+# Reads ~/.config/work-index/roots.json (plane -> root paths) and lists every
+# work folder under those roots with its derived state and flags.
+set -euo pipefail
+here=$(dirname "${BASH_SOURCE[0]}")
+exec node "$here/../work/cli.ts" "$@"

@@ -8,7 +8,7 @@
 # stow/ and the next `stow -R` removes its live link.
 #
 #   stow/opencode     ~/.config/opencode/{skills,agents,plugins,opencode.json,AGENTS.md}
-#   stow/agents-home  ~/.agents/{bin,partials}
+#   stow/agents-home  ~/.agents/{bin,partials,work}
 #
 # Usage: gen-stow.sh   (run from the repo root; `make link` does)
 set -euo pipefail
@@ -57,5 +57,7 @@ for f in "$ROOT"/bin/*; do
   link agents-home/.agents/bin "$(basename "$f")" "bin/$(basename "$f")"
 done
 link agents-home/.agents partials agents/partials
+# The work-index CLI (bin/work) resolves its TS modules next to itself under ~/.agents/work.
+link agents-home/.agents work work
 
 echo "stow packages generated in $STOW_DIR"

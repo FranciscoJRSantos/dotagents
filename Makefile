@@ -14,7 +14,7 @@ else
 STOW_FLAGS :=
 endif
 
-.PHONY: check check-cmds check-pandoc link stow-gen lint-links test-plugins lint lint-skills lint-agents lint-docs test list-skills list-agents
+.PHONY: check check-cmds check-pandoc link stow-gen lint-links test-plugins test-work lint lint-skills lint-agents lint-docs test list-skills list-agents
 
 ## Link everything into OpenCode and ~/.agents with stow. Edits to skills,
 ## agents, plugins, bin/ and global/AGENTS.md take effect in place; there is no deploy step.
@@ -51,12 +51,16 @@ list-agents:
 	@echo "Agents ($(shell ls $(AGENTS_SRC)/*.md 2>/dev/null | wc -l)):" && ls $(AGENTS_SRC)/*.md 2>/dev/null | xargs -n1 basename 2>/dev/null || echo "(no agents)"
 
 ## Run the converter and bin/ script tests (pytest from mise python)
-test: test-plugins
+test: test-plugins test-work
 	python3 -m pytest -q tests/
 
 ## Plugin unit tests (node's built-in runner strips TS types; no install needed)
 test-plugins:
 	@for d in plugins/*/; do (cd "$$d" && node --test 'test/*.test.ts') || exit 1; done
+
+## Work-index CLI tests (same zero-install node --test runner)
+test-work:
+	@cd work && node --test 'test/*.test.ts'
 
 ## Validate skills, agents, docs and stow links, then run the tests
 lint: check-pandoc lint-skills lint-agents lint-docs lint-links test
