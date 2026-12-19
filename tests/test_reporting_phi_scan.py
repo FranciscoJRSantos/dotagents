@@ -58,11 +58,15 @@ def test_phone_hits():
 def test_raw_log_line_hits():
     assert kinds("2026-11-13T10:22:31Z INFO request handled user=42") == ["log-line"]
     assert kinds("2026-11-13 10:22:31,123 ERROR boom") == ["log-line"]
-    assert kinds('https 2026-11-13T10:22:31.123456Z app/lb/abc 10.0.0.1:5000 "GET https://x/y HTTP/1.1"') == ["log-line"]
+    assert kinds(
+        'https 2026-11-13T10:22:31.123456Z app/lb/abc 10.0.0.1:5000 "GET https://x/y HTTP/1.1"'
+    ) == ["log-line"]
 
 
 def test_dates_and_version_numbers_are_not_flagged():
-    assert phi_scan.scan("Released 2026-11-13, v1.2.3, build 20261113, port 5432.") == []
+    assert (
+        phi_scan.scan("Released 2026-11-13, v1.2.3, build 20261113, port 5432.") == []
+    )
 
 
 def test_hits_report_one_based_line_numbers_and_kinds():
@@ -87,7 +91,10 @@ def test_cli_exit_codes_and_output_is_masked(tmp_path):
     clean.write_text(CLEAN)
 
     run = lambda p: subprocess.run(  # noqa: E731
-        [sys.executable, "-I", str(HERE / "phi_scan.py"), str(p)], capture_output=True, text=True)
+        [sys.executable, "-I", str(HERE / "phi_scan.py"), str(p)],
+        capture_output=True,
+        text=True,
+    )
 
     bad = run(dirty)
     assert bad.returncode == 1
@@ -99,14 +106,60 @@ def test_cli_exit_codes_and_output_is_masked(tmp_path):
 
 
 def test_cli_missing_file_is_an_error(tmp_path):
-    proc = subprocess.run([sys.executable, "-I", str(HERE / "phi_scan.py"), str(tmp_path / "no.md")],
-                          capture_output=True, text=True)
+    proc = subprocess.run(
+        [sys.executable, "-I", str(HERE / "phi_scan.py"), str(tmp_path / "no.md")],
+        capture_output=True,
+        text=True,
+    )
 
     assert proc.returncode == 2
     assert "Traceback" not in proc.stderr
 
 
 def test_cli_usage_error_exits_2_not_1():
-    proc = subprocess.run([sys.executable, "-I", str(HERE / "phi_scan.py")], capture_output=True, text=True)
+    proc = subprocess.run(
+        [sys.executable, "-I", str(HERE / "phi_scan.py")],
+        capture_output=True,
+        text=True,
+    )
 
     assert proc.returncode == 2
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_reporting_skill_reads_and_writes_markdown_without_org():
+    skill = (ROOT / "skills" / "reporting" / "SKILL.md").read_text()
+
+    for gone in (".org", "md2org", "org-check"):
+        assert gone not in skill, gone
+    for needle in (
+        "findings.md",
+        "findings_md.py",
+        "cross-repo.md",
+        "preflight.md",
+        "log-check.md",
+        "verification.md",
+        "published.md",
+        "report.md",
+        "STATE.md",
+        "decisions.md",
+        "plan.md",
+        "fm set",
+    ):
+        assert needle in skill, needle
+
+
+def test_report_frontmatter_is_clean_for_phi_scan():
+    report = (
+        "---\n"
+        "title: Tech assessment: AIH\n"
+        "type: assessment\n"
+        "created: 2026-12-19T10:00:00Z\n"
+        "---\n\n"
+        "# Tech assessment: AIH\n\n"
+        "Summary only.\n"
+    )
+
+    assert phi_scan.scan(report) == []

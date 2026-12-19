@@ -16,7 +16,7 @@ Builds one report from the work folder's artifacts, shows it, scans it for patie
 raw log lines, and publishes it as a child page on Confluence only after the user confirms.
 Structure comes from the report type, each following an established framework. v1 has one
 destination (Confluence) and never writes to Jira. For an assessment, the input is the
-triaged `findings.org` that `@assess` produced.
+triaged `findings.md` that `@assess` produced.
 
 ---
 
@@ -29,7 +29,7 @@ triaged `findings.org` that `@assess` produced.
 - Always re-run the PHI scan after any edit to `report.md` made after a passed scan BECAUSE the scan only vouches for the exact text it read; an edit at the final gate sends the report back to Step 5.
 - Always write report prose as plain sentences with one thought each, in the spirit of ASD-STE100, and never use metaphors BECAUSE the readers include people outside the team, and a sentence they must re-read is a decision they postpone. Tables, `path:line` citations and the Header bullets stay terse.
 - Always prefer the plain word to the technical term, and define a technical term at its first use when no plain word exists BECAUSE an assessment cannot avoid technical terms, but an undefined one excludes the PO.
-- Always write `report.md` as Markdown BECAUSE the report is posted to Confluence as converted Markdown, so it is exempt from the Org rule.
+- Always write `report.md` as Markdown with flat frontmatter (`title`, `type`, `created` via `~/.agents/bin/fm set`) BECAUSE the report is posted to Confluence as converted Markdown and scanned from the work folder.
 - Always resolve the Confluence parent by numeric id BECAUSE a title lookup can pick the wrong page of the same name.
 - Never create a second page for a run that already has one without asking BECAUSE two pages split the comments the team and PO leave; offer to update the first instead.
 - Never write to Jira or any destination other than Confluence BECAUSE v1 covers one destination; other destinations are added when a real report needs them.
@@ -48,27 +48,27 @@ echo "$OUT"
 DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
 ```
 
-`NONE`, `AMBIGUOUS` or `NOT FOUND`: show the output and ask which slug. For `assessment`, the folder is an `assess-*` run and must hold a triaged `findings.org`:
+`NONE`, `AMBIGUOUS` or `NOT FOUND`: show the output and ask which slug. For `assessment`, the folder is an `assess-*` run and must hold a triaged `findings.md`:
 
 ```bash
 A=<the assess skill's directory, a sibling of this skill's directory>
-python3 -I "$A/findings_org.py" check "$DIR/findings.org"
+python3 -I "$A/findings_md.py" check "$DIR/findings.md"
 ```
 
-Exit 1 means triage is unfinished: show the list and stop; the user finishes in Doom and runs `@assess triage`.
+Exit 1 means triage is unfinished: show the list and stop; the user finishes `findings.md` and runs `@assess triage`.
 
 ## Step 2: Gather the Inputs
 
-- **assessment** — `findings.org` (parse the accepted ones), `.agents/system.md`, `cross-repo.org`, `preflight.org`, `log-check.org` when present, `verification.org` for open questions, and the repo SHAs:
+- **assessment** — `findings.md` (parse the accepted ones), `.agents/system.md`, `cross-repo.md`, `preflight.md`, `log-check.md` when present, `verification.md` for open questions, and the repo SHAs:
 
   ```bash
-  python3 -I "$A/findings_org.py" parse "$DIR/findings.org"      # JSON, keep triage ACCEPTED and EDITED
+  python3 -I "$A/findings_md.py" parse "$DIR/findings.md"      # JSON, keep triage ACCEPTED and EDITED
   for r in <repo path> ...; do printf '%s ' "$(basename "$r")"; git -C "$r" rev-parse --short HEAD; done
   ```
 
-- **status** — ask for what happened, when, who is affected, why, what is being done and what is next, or read them from the work folder's `STATE.org` and handoffs.
-- **decision** — ask for the situation, the complication, the question, the options and the cost of doing nothing; read the work folder's `decisions.org` when it exists.
-- **architecture** — read `plan.org`, `.agents/system.md` and the code's top-level layout; ask for anything the arc42 sections need that the artifacts do not hold.
+- **status** — ask for what happened, when, who is affected, why, what is being done and what is next, or read them from the work folder's `STATE.md` and handoffs.
+- **decision** — ask for the situation, the complication, the question, the options and the cost of doing nothing; read the work folder's `decisions.md` when it exists.
+- **architecture** — read `plan.md`, `.agents/system.md` and the code's top-level layout; ask for anything the arc42 sections need that the artifacts do not hold.
 
 Ask only for what is missing; one question at a time.
 
@@ -190,7 +190,13 @@ cat > "$DIR/report.md" <<'EOF'
 EOF
 ```
 
-Replace every placeholder with content from Step 2; never leave an angle-bracket placeholder in the file.
+Replace every placeholder with content from Step 2; never leave an angle-bracket placeholder in the file. Then set its frontmatter with `~/.agents/bin/fm set`:
+
+```bash
+~/.agents/bin/fm set "$DIR/report.md" title "<report title>"
+~/.agents/bin/fm set "$DIR/report.md" type "<report type>"
+~/.agents/bin/fm set "$DIR/report.md" created "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+```
 
 ## Step 4: Preview
 
@@ -235,7 +241,7 @@ pandoc -f gfm -t html "$DIR/report.md" -o "$DIR/report.html"
 
 > "Publish `<title>` as a child of `<parent_title>` in `<space>`? Scan passed. Say `publish` to create the page, anything else cancels."
 
-Check `published.org` first: if it exists, say so in the prompt and offer update or a second page (below). Only on `publish`: read the space instructions once (`getConfluenceSpace` for the space) and the format guide once (`executeRead` with `name=getContentFormatGuide`, `inputs={toolName: "createConfluencePage"}`), then create the page:
+Check `published.md` first: if it exists, say so in the prompt and offer update or a second page (below). Only on `publish`: read the space instructions once (`getConfluenceSpace` for the space) and the format guide once (`executeRead` with `name=getContentFormatGuide`, `inputs={toolName: "createConfluencePage"}`), then create the page:
 
 ```javascript
 await tools.atlassian.createConfluenceContent({
@@ -247,22 +253,21 @@ await tools.atlassian.createConfluenceContent({
 });
 ```
 
-If the work folder already records a published page (a `published.org` file), ask whether to update it or create a second one. To update, fetch the page with `getConfluenceContent` (`detail: "full"`, `content_format: "html"`), pass its snapshot token to `updateConfluenceContent` with the new body, and re-read the page if the update returns `snapshot_stale`.
+If the work folder already records a published page (a `published.md` file), ask whether to update it or create a second one. To update, fetch the page with `getConfluenceContent` (`detail: "full"`, `content_format: "html"`), pass its snapshot token to `updateConfluenceContent` with the new body, and re-read the page if the update returns `snapshot_stale`.
 
 ## Step 8: Record the Result
 
 Write the page URL and time so `@assess agreed` and the next run can find it:
 
 ```bash
-cat > "$DIR/published.org" <<'EOF'
-#+TITLE: Published
-#+CREATED: <ISO 8601 timestamp, UTC>
-
-- Page :: <page URL>
-- Type :: <report type>
-- Report :: =report.md=
+cat > "$DIR/published.md" <<'EOF'
+# Published
 EOF
-~/.agents/bin/org-check "$DIR/published.org"
+~/.agents/bin/fm set "$DIR/published.md" title "Published"
+~/.agents/bin/fm set "$DIR/published.md" created "<ISO 8601 timestamp, UTC>"
+~/.agents/bin/fm set "$DIR/published.md" page "<page URL>"
+~/.agents/bin/fm set "$DIR/published.md" type "<report type>"
+~/.agents/bin/fm set "$DIR/published.md" report "report.md"
 ```
 
 Tell the user the URL and that the team and PO can now comment; for an assessment, the next step is the review meeting, then `@assess agreed` in a new session.

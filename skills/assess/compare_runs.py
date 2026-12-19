@@ -2,7 +2,7 @@
 
 Usage: python3 -I compare_runs.py previous <run-dir>
 
-previous prints the findings.org of the latest earlier run of the same system
+previous prints the findings.md of the latest earlier run of the same system
 (searching .agents/artifacts and .agents/archive) or exits 1 with "none".
 
 Findings match on repo + path + kind + rule (title when the rule is empty or
@@ -12,6 +12,7 @@ unless the cited file changed since; then it resurfaces as NEW with
 previously_rejected set. A persisting finding that was AGREED is flagged
 agreed: agreed but not done.
 """
+
 import re
 import subprocess
 import sys
@@ -48,7 +49,9 @@ def compare(prev, cur, changed):
             tagged["change"] = "NEW"
             tagged["previously_rejected"] = True
         else:
-            tagged["change"] = "WORSENED" if rank.priority(c) > rank.priority(old) else "PERSISTING"
+            tagged["change"] = (
+                "WORSENED" if rank.priority(c) > rank.priority(old) else "PERSISTING"
+            )
             if old.get("triage") == "AGREED":
                 tagged["agreed"] = True
         out.append(tagged)
@@ -74,16 +77,31 @@ def previous_run(cur_dir):
     found = []
     for root in (cur.parent, cur.parent.parent / "archive"):
         if root.is_dir():
-            found += [d for d in root.iterdir()
-                      if d.is_dir() and d.name != cur.name and pattern.match(d.name)
-                      and _order(d.name) < cur_order and (d / "findings.org").is_file()]
-    return max(found, key=lambda d: _order(d.name)) / "findings.org" if found else None
+            found += [
+                d
+                for d in root.iterdir()
+                if d.is_dir()
+                and d.name != cur.name
+                and pattern.match(d.name)
+                and _order(d.name) < cur_order
+                and (d / "findings.md").is_file()
+            ]
+    return max(found, key=lambda d: _order(d.name)) / "findings.md" if found else None
 
 
 def changed_files(repo, since_iso):
     proc = subprocess.run(
-        ["git", "-C", str(repo), "log", f"--since={since_iso}", "--name-only", "--format="],
-        capture_output=True, text=True,
+        [
+            "git",
+            "-C",
+            str(repo),
+            "log",
+            f"--since={since_iso}",
+            "--name-only",
+            "--format=",
+        ],
+        capture_output=True,
+        text=True,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"git log failed in {repo}: {proc.stderr.strip()}")

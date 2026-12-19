@@ -4,7 +4,7 @@ project, auto-dream runs, harness git activity.
 
 Usage: python3 -I collect.py [--days N] [--repo PATH]
 
-Prints Markdown to stdout; writes nothing. The skill pipes it through md2org.
+Prints Markdown to stdout; writes nothing. The skill writes the note.
 """
 
 import argparse

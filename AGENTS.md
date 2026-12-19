@@ -128,16 +128,20 @@ The `reviewer` loads `~/.agents/partials/review-rules.md` and overlays
 
 `@assess` surveys a multi-repo system. It fans out at most 4 `assess-surveyor`
 subagents at a time and writes its run folder `.agents/artifacts/assess-<system>-<YYYY-MM>/`
-(`preflight.org`, `surveys/<repo>.org`, later `findings.org`). The repo manifest
-`.agents/system.md` persists across runs. The surveyor writes under `.agents/**` with
-shell heredocs; the helper scripts live beside the skill (`skills/assess/*.py`).
-Triage states are the Org TODO keywords `NEW | ACCEPTED REJECTED EDITED AGREED`; a repeat
-run compares with the latest earlier run (`compare_runs.py`) and `@assess agreed` marks
-the IDs the team named, then writes draft tickets and `@spec` seeds (never Jira).
+(`preflight.md`, `surveys/<repo>.md`, later `findings.md`, `verification.md`,
+`cross-repo.md`, `log-check.md`, `changes.md`) as Markdown with flat frontmatter.
+The repo manifest `.agents/system.md` persists across runs. The surveyor writes under
+`.agents/**` with shell heredocs; the helper scripts live beside the skill
+(`skills/assess/*.py`). Triage states are the finding `triage` field
+`NEW | ACCEPTED | REJECTED | EDITED | AGREED` (a rejected finding carries `reason`); a
+repeat run compares with the latest earlier run (`compare_runs.py`) and `@assess
+agreed` marks the IDs the team named, then writes draft tickets and `@spec` seeds
+(never Jira).
 
-`@reporting` turns a work folder into one report (assessment, status, decision or
-architecture) and owns every Confluence write: preview, `phi_scan.py` (exit 1 blocks),
-explicit confirmation, then a child page under "Tech Assessments". Space and parent are
-remembered in `.agents/confluence.md`. It never writes to Jira.
+`@reporting` turns a work folder into one Markdown report (assessment, status, decision
+or architecture; `report.md` and `published.md` with frontmatter) and owns every
+Confluence write: preview, `phi_scan.py` (exit 1 blocks), explicit confirmation, then a
+child page under "Tech Assessments". Space and parent are remembered in
+`.agents/confluence.md`. It never writes to Jira.
 
 Every skill and agent is listed in the [README](README.md).

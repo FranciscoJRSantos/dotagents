@@ -61,3 +61,9 @@ def test_doc_covers_status_polling_and_unlisted_routes():
     text = DOC.read_text()
     assert "Complete" in text and "<unlisted>" in text
     assert "GRAFANA_TOKEN" in text
+
+
+def test_doc_points_at_markdown_log_check():
+    text = DOC.read_text()
+    assert "log-check.md" in text
+    assert "log-check.org" not in text

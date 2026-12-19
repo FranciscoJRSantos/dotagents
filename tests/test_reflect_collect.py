@@ -92,3 +92,44 @@ def test_session_facts_without_db_returns_none(tmp_path):
         collect.session_facts(tmp_path / "missing.db", dt.datetime.now(dt.timezone.utc))
         is None
     )
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_reflect_skill_agent_and_runner_write_markdown_note():
+    files = (
+        "skills/reflect/SKILL.md",
+        "agents/reflect.md",
+        "skills/reflect/run.sh",
+        "skills/reflect/collect.py",
+    )
+    for rel in files:
+        text = (ROOT / rel).read_text()
+        for gone in (".org", "md2org", "org-check"):
+            assert gone not in text, (rel, gone)
+
+    skill = (ROOT / "skills/reflect/SKILL.md").read_text()
+    assert "reflect-$(date +%F).md" in skill
+    assert "fm set" in skill
+    assert "reflect-<date>.md" in (ROOT / "agents/reflect.md").read_text()
+
+
+def test_print_sessions_renders_markdown_tables(capsys):
+    facts = {
+        "projects": [("AIH", 2, 1, 1, 1, 2.5)],
+        "skills": [("build", 2)],
+        "tool_errors": [],
+        "prompts": 1,
+        "corrections": [],
+    }
+
+    collect.print_sessions(facts)
+
+    out = capsys.readouterr().out
+    assert "## Sessions (all projects)" in out
+    assert (
+        "| Project | Sessions | Top-level | Subagent | Failed/interrupted | Cost |"
+        in out
+    )
+    assert "## Skill use" in out

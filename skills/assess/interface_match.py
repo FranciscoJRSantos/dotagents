@@ -2,7 +2,7 @@
 
 Usage: python3 -I interface_match.py <run-dir> [--tf <file.tf>]... [--openapi <keys.txt>]
 
-Reads <run-dir>/surveys/*.org interface sheets (see finding-schema.md), plus
+Reads <run-dir>/surveys/*.md interface sheets (see finding-schema.md), plus
 optional Terraform files and an OpenAPI key list (one "METHOD /path" per line),
 and prints {unmatched_consumers, unmatched_producers, matched} as JSON.
 
@@ -11,6 +11,7 @@ spec declares it, whatever the survey says. A repo never matches its own
 exposures. A service-level consumer (an env var pointing at another repo) matches
 any repo that exposes something.
 """
+
 import glob
 import json
 import os
@@ -18,11 +19,18 @@ import re
 import sys
 
 HTTP = re.compile(r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$", re.IGNORECASE)
-BULLET = re.compile(r"^- =(.+?)=(?: → (\S+))?(?: \(.*?\))? — =(.+?)=\s*$")
+HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
+BULLET = re.compile(r"^- `(.+?)`(?: → (\S+))?(?: \(.*?\))? — `(.+?)`\s*$")
 TF_RESOURCE = re.compile(
-    r'resource\s+"(aws_sqs_queue|aws_s3_bucket|aws_sns_topic|aws_dynamodb_table)"\s+"([^"]+)"\s*\{(.*?)\n\}', re.DOTALL)
-TF_PREFIX = {"aws_sqs_queue": ("queue:", "name"), "aws_sns_topic": ("topic:", "name"),
-             "aws_s3_bucket": ("s3://", "bucket"), "aws_dynamodb_table": ("table:", "name")}
+    r'resource\s+"(aws_sqs_queue|aws_s3_bucket|aws_sns_topic|aws_dynamodb_table)"\s+"([^"]+)"\s*\{(.*?)\n\}',
+    re.DOTALL,
+)
+TF_PREFIX = {
+    "aws_sqs_queue": ("queue:", "name"),
+    "aws_sns_topic": ("topic:", "name"),
+    "aws_s3_bucket": ("s3://", "bucket"),
+    "aws_dynamodb_table": ("table:", "name"),
+}
 
 
 def normalize(name):
@@ -44,14 +52,23 @@ def parse_sheet(path):
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().splitlines()
     for line in lines:
-        if line.startswith("* "):
-            in_sheet, section = line[2:].strip() == "Interface sheet", None
-        elif in_sheet and line.startswith("** "):
-            section = line[3:].strip().lower()
-        elif in_sheet and section in sheet:
+        hm = HEADING.match(line)
+        if hm:
+            name = hm.group(1).strip()
+            low = name.lower()
+            if low == "interface sheet":
+                in_sheet, section = True, None
+            elif in_sheet and low in sheet:
+                section = low
+            else:
+                in_sheet, section = False, None
+            continue
+        if in_sheet and section:
             m = BULLET.match(line)
             if m:
-                sheet[section].append({"name": m.group(1), "cite": m.group(3), "target": m.group(2)})
+                sheet[section].append(
+                    {"name": m.group(1), "cite": m.group(3), "target": m.group(2)}
+                )
     return sheet
 
 
@@ -88,14 +105,26 @@ def match(sheets, tf_decls, openapi=None):
                 producer = sorted(surveyed[key] - {repo})[0]
             elif key in tf:
                 producer = "terraform"
-            elif c.get("target") and c["target"] != repo and sheets.get(c["target"], {}).get("exposes"):
+            elif (
+                c.get("target")
+                and c["target"] != repo
+                and sheets.get(c["target"], {}).get("exposes")
+            ):
                 producer = c["target"]
             if producer is None:
-                unmatched_consumers.append({"repo": repo, "name": c["name"], "cite": c["cite"],
-                                            "target": c.get("target")})
+                unmatched_consumers.append(
+                    {
+                        "repo": repo,
+                        "name": c["name"],
+                        "cite": c["cite"],
+                        "target": c.get("target"),
+                    }
+                )
             else:
-                entry = matched.setdefault((key, producer), {"name": c["name"], "producer": producer,
-                                                              "consumers": []})
+                entry = matched.setdefault(
+                    (key, producer),
+                    {"name": c["name"], "producer": producer, "consumers": []},
+                )
                 if repo not in entry["consumers"]:
                     entry["consumers"].append(repo)
 
@@ -112,9 +141,13 @@ def match(sheets, tf_decls, openapi=None):
         for x in s["exposes"]:
             key = normalize(x["name"])
             declared = (not spec_governs(x["name"])) or key in spec
-            used = (consumed.get(key, set()) - {repo}) or (targeted.get(repo, set()) - {repo})
+            used = (consumed.get(key, set()) - {repo}) or (
+                targeted.get(repo, set()) - {repo}
+            )
             if not (declared and used):
-                unmatched_producers.append({"repo": repo, "name": x["name"], "cite": x["cite"]})
+                unmatched_producers.append(
+                    {"repo": repo, "name": x["name"], "cite": x["cite"]}
+                )
 
     return {
         "unmatched_consumers": unmatched_consumers,
@@ -127,19 +160,31 @@ def render(result):
     def lines(items, fmt):
         return [fmt(i) for i in items] or ["- none"]
 
-    out = ["* Interface match", "** Unmatched consumers"]
-    out += lines(result["unmatched_consumers"], lambda i: f"- ={i['name']}= ({i['repo']}) — ={i['cite']}=")
-    out += ["** Unmatched producers"]
-    out += lines(result["unmatched_producers"], lambda i: f"- ={i['name']}= ({i['repo']}) — ={i['cite']}=")
-    out += ["** Matched"]
-    out += lines(result["matched"],
-                 lambda m: f"- ={m['name']}= ← {m['producer']} (consumers: {', '.join(m['consumers'])})")
+    out = ["## Interface match", "", "### Unmatched consumers"]
+    out += lines(
+        result["unmatched_consumers"],
+        lambda i: f"- `{i['name']}` ({i['repo']}) — `{i['cite']}`",
+    )
+    out += ["", "### Unmatched producers"]
+    out += lines(
+        result["unmatched_producers"],
+        lambda i: f"- `{i['name']}` ({i['repo']}) — `{i['cite']}`",
+    )
+    out += ["", "### Matched"]
+    out += lines(
+        result["matched"],
+        lambda m: (
+            f"- `{m['name']}` ← {m['producer']} (consumers: {', '.join(m['consumers'])})"
+        ),
+    )
     return "\n".join(out) + "\n"
 
 
 def _load(run_dir, tf_files, openapi_file):
-    sheets = {os.path.basename(p)[:-4]: parse_sheet(p)
-              for p in sorted(glob.glob(os.path.join(run_dir, "surveys", "*.org")))}
+    sheets = {
+        os.path.basename(p)[:-3]: parse_sheet(p)
+        for p in sorted(glob.glob(os.path.join(run_dir, "surveys", "*.md")))
+    }
     decls = set()
     for f in tf_files:
         with open(f, encoding="utf-8") as fh:
@@ -147,7 +192,9 @@ def _load(run_dir, tf_files, openapi_file):
     spec = None
     if openapi_file:
         with open(openapi_file, encoding="utf-8") as fh:
-            spec = {l.strip() for l in fh if l.strip()} or None  # empty spec: fall back to surveys
+            spec = {
+                l.strip() for l in fh if l.strip()
+            } or None  # empty spec: fall back to surveys
     return sheets, decls, spec
 
 

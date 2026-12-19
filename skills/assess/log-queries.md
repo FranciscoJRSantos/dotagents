@@ -94,7 +94,7 @@ Read only already-aggregated panels (rates, counts, percentiles) that the team's
 
 ## Coverage gaps
 
-Record each of these in `log-check.org` under `* Coverage gaps` instead of reading silence as safety:
+Record each of these in `log-check.md` under `## Coverage gaps` instead of reading silence as safety:
 - a batch or scheduled job that runs less often than every 14 days (its window may hold no run)
 - a service with no ALB access logs or no application log group
 - a log group with retention shorter than 14 days

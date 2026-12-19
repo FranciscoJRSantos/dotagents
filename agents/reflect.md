@@ -2,7 +2,7 @@
 description: >
   Unattended runner for the weekly @reflect harness retrospective, used by the
   Monday 08:00 automation. Runs the reflect skill end to end without questions.
-  Read-only on memory and harness; writes only .agents/notes/reflect-<date>.org;
+  Read-only on memory and harness; writes only .agents/notes/reflect-<date>.md;
   never applies memory or harness changes.
 model: llamared/qwen4-35b-a3b
 mode: subagent

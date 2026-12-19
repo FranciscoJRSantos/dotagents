@@ -3,7 +3,7 @@ name: reflect
 description: >
   Weekly harness retrospective: audits every memory store and auto-dream log,
   proposes memory hygiene actions and evidence-backed diffs to the harness (skills,
-  agents, global rules, OpenCode config) in one short Org note. Use when the user
+  agents, global rules, OpenCode config) in one short Markdown note. Use when the user
   says "reflect", "review my memories", "harness retrospective", "improve my
   harness", "@reflect". Read-only on memory, config and harness; writes only the
   note. Entry point: @reflect [days]
@@ -37,8 +37,9 @@ and decides.
   the user re-derive the case.
 - Never exceed 5 harness proposals or ~60 lines in the note BECAUSE the user has
   reading fatigue; an empty list is a valid result.
-- Always write the note as Org through `~/.agents/bin/md2org` BECAUSE
-  `.agents/notes/` is read in Org tooling; `md2org` runs `org-check` on the result.
+- Always write the note as Markdown with flat frontmatter (`title`, `created`) set
+  through `~/.agents/bin/fm set`, and Markdown inline code for paths and identifiers,
+  BECAUSE `.agents/notes/` is read in OpenCode Desktop and the work index.
 
 ---
 
@@ -84,7 +85,8 @@ python3 -I "$SKILL_DIR/collect.py" --days "$DAYS" --repo "$REPO"
 
 ```bash
 mkdir -p "$REPO/.agents/notes"
-~/.agents/bin/md2org - "$REPO/.agents/notes/reflect-$(date +%F).org" <<'EOF'
+NOTE="$REPO/.agents/notes/reflect-$(date +%F).md"
+cat > "$NOTE" <<'EOF'
 # Reflect <YYYY-MM-DD>
 
 Window: <N> days · <total> memories across <M> stores · <S> sessions across <P> projects
@@ -105,7 +107,9 @@ Window: <N> days · <total> memories across <M> stores · <S> sessions across <P
 - Dreams: <last runs, failures, never-dreamed stores>
 - Signals: <at most 2 lines of anything odd>
 EOF
-~/.agents/bin/org-check "$REPO/.agents/notes/reflect-$(date +%F).org"
+~/.agents/bin/fm set "$NOTE" title "Reflect $(date +%F)"
+~/.agents/bin/fm set "$NOTE" created "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+cat "$NOTE"
 ```
 
 ## Step 5: Report

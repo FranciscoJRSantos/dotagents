@@ -16,7 +16,11 @@ def e(name, cite="a.py:1", target=None):
 
 
 def sheet(exposes=(), consumes=(), config=()):
-    return {"exposes": list(exposes), "consumes": list(consumes), "config": list(config)}
+    return {
+        "exposes": list(exposes),
+        "consumes": list(consumes),
+        "config": list(config),
+    }
 
 
 def names(items):
@@ -32,7 +36,9 @@ def test_matched_pair_across_repos():
     out = im.match(sheets, tf_decls=set())
 
     assert out["unmatched_consumers"] == [] and out["unmatched_producers"] == []
-    assert out["matched"] == [{"name": "GET /v1/patients", "producer": "api", "consumers": ["web"]}]
+    assert out["matched"] == [
+        {"name": "GET /v1/patients", "producer": "api", "consumers": ["web"]}
+    ]
 
 
 def test_unmatched_consumer():
@@ -67,7 +73,13 @@ def test_terraform_only_match():
     out = im.match(sheets, tf_decls={"queue:billing-events"})
 
     assert out["unmatched_consumers"] == []
-    assert out["matched"] == [{"name": "queue:billing-events", "producer": "terraform", "consumers": ["worker"]}]
+    assert out["matched"] == [
+        {
+            "name": "queue:billing-events",
+            "producer": "terraform",
+            "consumers": ["worker"],
+        }
+    ]
 
 
 def test_openapi_wins_over_survey_for_http_routes():
@@ -116,23 +128,49 @@ def test_service_level_consumer_matches_repo_that_exposes_something():
     assert out["matched"][0]["producer"] == "api"
 
 
-def test_parse_sheet_reads_the_org_interface_sheet(tmp_path):
-    survey = tmp_path / "s.org"
+def test_parse_sheet_reads_the_markdown_interface_sheet(tmp_path):
+    survey = tmp_path / "s.md"
     survey.write_text(
-        "* Findings\n\n* Interface sheet\n** Exposes\n"
-        "- =GET /v1/patients= (HTTP) — =app/routes.py:42=\n"
-        "** Consumes\n"
-        "- =PATIENT_API_URL= → patient-service (HTTP) — =app/client.py:9=\n"
-        "- =queue:billing-events= (SQS consumer) — =app/worker.py:31=\n"
-        "** Config\n- =DATABASE_URL= (env, required) — =config/settings.py:5=\n"
+        "# Survey: r\n\n## Findings\n\n## Interface sheet\n\n### Exposes\n"
+        "- `GET /v1/patients` (HTTP) — `app/routes.py:42`\n\n### Consumes\n"
+        "- `PATIENT_API_URL` → patient-service (HTTP) — `app/client.py:9`\n"
+        "- `queue:billing-events` (SQS consumer) — `app/worker.py:31`\n\n"
+        "### Config\n- `DATABASE_URL` (env, required) — `config/settings.py:5`\n"
     )
 
     parsed = im.parse_sheet(survey)
 
-    assert parsed["exposes"] == [{"name": "GET /v1/patients", "cite": "app/routes.py:42", "target": None}]
-    assert parsed["consumes"][0] == {"name": "PATIENT_API_URL", "cite": "app/client.py:9", "target": "patient-service"}
+    assert parsed["exposes"] == [
+        {"name": "GET /v1/patients", "cite": "app/routes.py:42", "target": None}
+    ]
+    assert parsed["consumes"][0] == {
+        "name": "PATIENT_API_URL",
+        "cite": "app/client.py:9",
+        "target": "patient-service",
+    }
     assert parsed["consumes"][1]["name"] == "queue:billing-events"
     assert parsed["config"][0]["name"] == "DATABASE_URL"
+
+
+def test_parse_sheet_ignores_org_style_bullets(tmp_path):
+    survey = tmp_path / "s.md"
+    survey.write_text(
+        "## Interface sheet\n### Exposes\n- =GET /v1/x= (HTTP) — =a.py:1=\n"
+    )
+
+    assert im.parse_sheet(survey)["exposes"] == []
+
+
+def test_parse_sheet_stops_at_top_level_heading(tmp_path):
+    survey = tmp_path / "s.md"
+    survey.write_text(
+        "## Interface sheet\n### Exposes\n- `GET /v1/x` (HTTP) — `a.py:1`\n\n"
+        "# Appendix\n### Exposes\n- `GET /v1/y` (HTTP) — `b.py:2`\n"
+    )
+
+    parsed = im.parse_sheet(survey)
+
+    assert [x["name"] for x in parsed["exposes"]] == ["GET /v1/x"]
 
 
 def test_parse_terraform_declarations():
@@ -145,29 +183,40 @@ def test_parse_terraform_declarations():
     )
 
     assert im.parse_terraform(tf) == {
-        "queue:billing-events", "s3://aih-models", "topic:alerts", "queue:unnamed", "table:users",
+        "queue:billing-events",
+        "s3://aih-models",
+        "topic:alerts",
+        "queue:unnamed",
+        "table:users",
     }
 
 
 def test_render_lists_unmatched_with_citations():
-    out = im.match({"web": sheet(consumes=[e("GET /v1/ghost", "w.py:9")])}, tf_decls=set())
+    out = im.match(
+        {"web": sheet(consumes=[e("GET /v1/ghost", "w.py:9")])}, tf_decls=set()
+    )
 
     text = im.render(out)
 
-    assert "* Interface match" in text
-    assert "=GET /v1/ghost=" in text and "=w.py:9=" in text
+    assert "## Interface match" in text
+    assert "### Unmatched consumers" in text
+    assert "`GET /v1/ghost`" in text and "`w.py:9`" in text
     assert "web" in text
+    assert not text.startswith("* ")
 
 
 def test_cli_prints_json(tmp_path):
     run = tmp_path / "run"
     (run / "surveys").mkdir(parents=True)
-    (run / "surveys" / "web.org").write_text(
-        "* Interface sheet\n** Exposes\n** Consumes\n- =GET /v1/ghost= (HTTP) — =w.py:9=\n** Config\n")
+    (run / "surveys" / "web.md").write_text(
+        "## Interface sheet\n### Exposes\n### Consumes\n- `GET /v1/ghost` (HTTP) — `w.py:9`\n### Config\n"
+    )
 
     proc = subprocess.run(
         [sys.executable, "-I", str(HERE / "interface_match.py"), str(run)],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     assert json.loads(proc.stdout)["unmatched_consumers"][0]["repo"] == "web"
@@ -176,13 +225,28 @@ def test_cli_prints_json(tmp_path):
 def test_empty_openapi_falls_back_to_surveys(tmp_path):
     run = tmp_path / "run"
     (run / "surveys").mkdir(parents=True)
-    (run / "surveys" / "api.org").write_text("* Interface sheet\n** Exposes\n- =GET /v1/x= (HTTP) — =a.py:1=\n** Consumes\n** Config\n")
-    (run / "surveys" / "web.org").write_text("* Interface sheet\n** Exposes\n** Consumes\n- =GET /v1/x= (HTTP) — =w.py:1=\n** Config\n")
+    (run / "surveys" / "api.md").write_text(
+        "## Interface sheet\n### Exposes\n- `GET /v1/x` (HTTP) — `a.py:1`\n### Consumes\n### Config\n"
+    )
+    (run / "surveys" / "web.md").write_text(
+        "## Interface sheet\n### Exposes\n### Consumes\n- `GET /v1/x` (HTTP) — `w.py:1`\n### Config\n"
+    )
     empty = tmp_path / "keys.txt"
     empty.write_text("")
 
-    proc = subprocess.run([sys.executable, "-I", str(HERE / "interface_match.py"), str(run), "--openapi", str(empty)],
-                          capture_output=True, text=True, check=True)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(HERE / "interface_match.py"),
+            str(run),
+            "--openapi",
+            str(empty),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
     assert json.loads(proc.stdout)["unmatched_consumers"] == []
 
@@ -190,16 +254,30 @@ def test_empty_openapi_falls_back_to_surveys(tmp_path):
 def test_separators_are_equivalent_for_non_http_names():
     sheets = {"w": sheet(consumes=[e("queue:billing_events")])}
 
-    assert im.match(sheets, tf_decls={"queue:billing-events"})["unmatched_consumers"] == []
+    assert (
+        im.match(sheets, tf_decls={"queue:billing-events"})["unmatched_consumers"] == []
+    )
 
 
 def test_cli_missing_tf_file_fails_without_traceback(tmp_path):
     run = tmp_path / "run"
     (run / "surveys").mkdir(parents=True)
-    (run / "surveys" / "a.org").write_text("* Interface sheet\n** Exposes\n** Consumes\n** Config\n")
+    (run / "surveys" / "a.md").write_text(
+        "## Interface sheet\n### Exposes\n### Consumes\n### Config\n"
+    )
 
-    proc = subprocess.run([sys.executable, "-I", str(HERE / "interface_match.py"), str(run), "--tf", str(tmp_path / "no.tf")],
-                          capture_output=True, text=True)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(HERE / "interface_match.py"),
+            str(run),
+            "--tf",
+            str(tmp_path / "no.tf"),
+        ],
+        capture_output=True,
+        text=True,
+    )
 
     assert proc.returncode != 0
     assert "not found" in proc.stderr and "Traceback" not in proc.stderr

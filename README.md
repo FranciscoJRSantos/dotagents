@@ -88,8 +88,8 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 |-----------------------|-------------------------------------------------|-------------------------------------------------------------|----------|
 | `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | all      |
 | `slice-builder`       | `@build`                                        | Implements one slice test-first; commits on `@build`'s word | subagent |
-| `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.org`   | subagent |
-| `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.org` with confidence | subagent |
+| `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.md`    | subagent |
+| `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.md` with confidence | subagent |
 | `standup`             | 07:00 weekday `opencode run` session            | Unattended `@standup` on `llamared/qwen4-35b-a3b`           | subagent |
 | `reflect`             | 08:00 Monday `opencode run` session             | Unattended `@reflect` on `llamared/qwen4-35b-a3b`          | subagent |
 
