@@ -132,30 +132,30 @@ look it up. On `NO CRITERIA`, use the fallback below, and never ask.
 
 Run each block below as one shell call — they share no variables:
 
-- **Slice pass** — the criteria of the slice under review, named in its `:ACS:`
-  (the `DOING` slice; set `SLICE=<N>` when the caller names another):
+- **Slice pass** — the criteria of the slice under review, named in its `- acs:`
+  line (the `DOING` slice; set `SLICE=<N>` when the caller names another):
 
   ```bash
   D=${ARTIFACT_DIR:-$(~/.agents/bin/artifact-dir "" 2>/dev/null | sed -n 's/^ARTIFACT_DIR=//p')}
   AC_LINE='^[[:space:]]*- (\[[ X-]\] )?AC[0-9]+|^\|[[:space:]]*AC[0-9]+[[:space:]]*\|'
-  HEAD_RE="^\\* DOING Slice [0-9]+:"; [ -n "${SLICE:-}" ] && HEAD_RE="^\\* [A-Z]+ Slice $SLICE:"
-  ACS=$(awk -v re="$HEAD_RE" '$0 ~ re {s=1; next} /^\* / {s=0} s && $1 == ":ACS:" {$1 = ""; print; exit}' "$D/board.org" 2>/dev/null)
-  [ -n "$ACS" ] || echo "NO CRITERIA: no :ACS: for the slice in ${D:-<no work folder>}/board.org"
-  for ac in $ACS; do grep -hE "$AC_LINE" "$D/plan.org" "$D/board.org" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
+  SLICE=${SLICE:-$(awk '/^## Slice [0-9]+:/ { id = $0; sub(/^## Slice /, "", id); sub(/:.*/, "", id) } /^- status:[[:space:]]*DOING/ { print id; exit }' "$D/board.md" 2>/dev/null)}
+  ACS=$(sed -n "/^## Slice $SLICE:/,/^## / s/^- acs:[[:space:]]*//p" "$D/board.md" 2>/dev/null | head -1)
+  [ -n "$ACS" ] || echo "NO CRITERIA: no - acs: for slice ${SLICE:-?} in ${D:-<no work folder>}/board.md"
+  for ac in $ACS; do grep -hE "$AC_LINE" "$D/plan.md" "$D/board.md" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
   ```
 
-- **Branch pass** — every criterion, plus each slice's title and `:ACS:`:
+- **Branch pass** — every criterion, plus each slice's title and `- acs:`:
 
   ```bash
   D=${ARTIFACT_DIR:-$(~/.agents/bin/artifact-dir "" 2>/dev/null | sed -n 's/^ARTIFACT_DIR=//p')}
   AC_LINE='^[[:space:]]*- (\[[ X-]\] )?AC[0-9]+|^\|[[:space:]]*AC[0-9]+[[:space:]]*\|'
-  grep -hE "$AC_LINE" "$D/plan.org" "$D/board.org" 2>/dev/null || echo "NO CRITERIA: no numbered criteria in ${D:-<no work folder>}"
-  grep -E '^\* [A-Z]+ Slice [0-9]+:|^:ACS:' "$D/board.org" 2>/dev/null
+  grep -hE "$AC_LINE" "$D/plan.md" "$D/board.md" 2>/dev/null || echo "NO CRITERIA: no numbered criteria in ${D:-<no work folder>}"
+  grep -E '^## Slice [0-9]+:|^- acs:' "$D/board.md" 2>/dev/null
   ```
 
-- **No numbered criteria** — an ad-hoc board's `** Acceptance criterion` section
-  (`sed -n '/^\*\* Acceptance criterion/,/^\*/p' "$BOARD"`), or the criteria the
-  caller pasted. Company tickets have no `plan.org`; their criteria sit in `board.org`
+- **No numbered criteria** — an ad-hoc board's `### Acceptance criterion` section
+  (`sed -n '/^### Acceptance criterion/,/^## /p' "$D/board.md"`), or the criteria the
+  caller pasted. Company tickets have no `plan.md`; their criteria sit in `board.md`
   as `- AC1:` lines, which the blocks above already read.
 
 For each criterion, say whether the diff delivers it, and flag one it claims but

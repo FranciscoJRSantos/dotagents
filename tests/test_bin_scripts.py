@@ -582,13 +582,15 @@ def test_removing_the_worktree_keeps_main_checkout_state(
 
 
 def state_block(skill):
-    """The STATE.org update block from a skill, from `STATE=` to its org-check."""
+    """The STATE.md update block from a skill, from `STATE=` to its final fm set."""
     text = (ROOT / "skills" / skill / "SKILL.md").read_text()
     match = re.search(
-        r"^STATE=.*?^~/.agents/bin/org-check \"\$STATE\"$", text, re.S | re.M
+        r'^STATE=.*?^~/.agents/bin/fm set "\$STATE" position "\$POSITION"$',
+        text,
+        re.S | re.M,
     )
     assert match, skill
-    return match.group(0).replace("~/.agents/bin/org-check", str(BIN / "org-check"))
+    return re.sub(r"~/\.agents/bin/", str(BIN) + "/", match.group(0))
 
 
 @pytest.mark.parametrize("skill", ["build", "handoff"])
@@ -608,12 +610,16 @@ def test_state_update_block_writes_through_the_worktree_link(
     tmp_path, skill, track_conventions
 ):
     main, wt = repo_with_worktree(tmp_path, track_conventions)
+    (main / ".agents/STATE.md").write_text("---\ntitle: State\n---\n\n# State\n")
     run("artifact-dir", cwd=wt)
+    git(wt, "checkout", "-q", "-b", "state-test")
     script = re.sub(r"^POSITION=.*$", "POSITION=moved", state_block(skill), flags=re.M)
     subprocess.run(["bash", "-c", script], cwd=wt, check=True, capture_output=True)
-    linked = wt / ".agents" if not track_conventions else wt / ".agents/STATE.org"
+    linked = wt / ".agents" if not track_conventions else wt / ".agents/STATE.md"
     assert linked.is_symlink()
-    assert "#+POSITION: moved" in (main / ".agents/STATE.org").read_text()
+    state = (main / ".agents/STATE.md").read_text()
+    assert "position: moved" in state
+    assert "branch: state-test" in state and "updated:" in state
 
 
 def test_artifact_dir_in_main_checkout_creates_no_links(tmp_path):
@@ -800,7 +806,15 @@ def test_handoff_session_from_a_worktree_resolves_through_the_shared_agents(tmp_
 
 
 def test_scripts_are_executable():
-    for name in ["artifact-dir", "handoff-session", "md2org", "org-check", "slug"]:
+    for name in [
+        "artifact-dir",
+        "board-check",
+        "fm",
+        "handoff-session",
+        "md2org",
+        "org-check",
+        "slug",
+    ]:
         assert shutil.which(name, path=str(BIN)), name
 
 

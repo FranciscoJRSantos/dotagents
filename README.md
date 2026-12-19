@@ -18,7 +18,8 @@ This is the **software factory model**: humans own specs/plans (upstream), agent
 own implementation/review (downstream). `@build` runs all slices autonomously —
 no per-slice human gates. `@review` is the HITL point, where risk classification
 determines whether human review is needed. Conversation output is terse (1-3 lines
-of routing); detail lives in artifacts.
+of routing); detail lives in artifacts. Artifacts are Markdown files with YAML
+frontmatter under `.agents/artifacts/<slug>/` (see [AGENTS.md](AGENTS.md)).
 
 **Quick fix (no upfront design):**
 ```
@@ -70,7 +71,7 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 | `@review`       | `@review`                             | Risk-routed code review vs main (HITL point in factory model)             |
 | `@ship`         | `@ship`                               | Checks → fresh-review gate → autosquash → push → MR; archive work folder last |
 | `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using six principles as a checklist |
-| `@handoff`      | `@handoff [focus]`                    | Compact the session into a handoff doc + sync STATE.org for the next agent |
+| `@handoff`      | `@handoff [focus]`                    | Compact the session into a handoff doc + sync STATE.md for the next agent |
 | `@log-hours`    | `@log-hours [YYYY-MM-DD \| yesterday]` | Draft a day's Toggl entries from history + sessions; write on approval    |
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |
 | `@reporting`    | `@reporting <assessment\|status\|decision\|architecture>` | Build a structured report; publish to Confluence after preview + PHI scan + confirm |

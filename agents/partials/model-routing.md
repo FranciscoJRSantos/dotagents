@@ -12,7 +12,7 @@ Fallbacks when the branch model is unavailable: `claude-agent/opus#high` (compan
 `opencode-go/kimi-k3.1-pro` (personal). Colleague MRs use the company branch pass.
 
 **Company code never goes to an `opencode-go` model.** It is company code when the
-work folder carries `#+TICKET:`, the branch holds a Jira key, or `origin` is the
-company GitLab; when unsure, use the company column. The company plane has one
-model family, so there the rule is "a different model", not "a different family".
+work folder's frontmatter carries `ticket:`, the branch holds a Jira key, or `origin`
+is the company GitLab; when unsure, use the company column. The company plane has
+one model family, so there the rule is "a different model", not "a different family".
 See global `AGENTS.md` → "Model routing".

@@ -28,16 +28,22 @@ Skills hand context to each other through `.agents/artifacts/<slug>/`:
 
 | Artifact                    | Written by                        | Read by                        |
 |-----------------------------|-----------------------------------|--------------------------------|
-| `<slug>/decisions.org`      | `@spec`                           | `@arch`                        |
-| `<slug>/plan.org`           | `@arch`                           | `@review`, `@ship`             |
-| `<slug>/board.org`          | `@arch`                           | `@build`, `@review`, `@ship`   |
-| `<slug>/review.org`         | `@review`, `@build` (Quick lane)  | `@ship`                        |
+| `<slug>/decisions.md`       | `@spec`                           | `@arch`                        |
+| `<slug>/plan.md`            | `@arch`                           | `@review`, `@ship`             |
+| `<slug>/board.md`           | `@arch`                           | `@build`, `@review`, `@ship`   |
+| `<slug>/review.md`          | `@review`, `@build` (Quick lane)  | `@ship`                        |
 
 `<slug>` is the work folder name, resolved by `artifact-dir` (explicit slug, ticket
-key via `#+TICKET:`, or the only active folder). Schemas live with their owners:
-the board shape in `skills/arch/SKILL.md`, the decision log in `skills/spec/SKILL.md`,
-the review report in `~/.agents/partials/review-rules.md`, risk classification in
-`~/.agents/partials/risk-classifier.md`.
+key via the frontmatter `ticket:`, or the only active folder). Artifacts are
+Markdown with flat YAML frontmatter (`key: scalar`, read and written by `bin/fm`):
+`ticket` and `parent` identify the work, `proposal` (`unproposed`, `proposed`,
+`ticketed`, `dropped`) and `state` (`parked`, `dropped`) are the non-derived fields
+skills write, `review.md` adds `reviewed_head`, `status`, `checks`, `risk` and
+`risk_reason`, and `.agents/STATE.md` carries `branch` and `position`. Schemas live
+with their owners: the board shape and its fixed line-oriented slice list
+(`bin/board-check`) in `skills/arch/SKILL.md`, the decision log in
+`skills/spec/SKILL.md`, the review report in `~/.agents/partials/review-rules.md`,
+risk classification in `~/.agents/partials/risk-classifier.md`.
 
 ## Workflow
 
@@ -47,10 +53,10 @@ the review report in `~/.agents/partials/review-rules.md`, risk classification i
 
 This is the **software factory model**: humans own specs/plans (upstream), agents
 own implementation/review (downstream). `@build` runs slices unattended and pauses
-only on `:MODE: hitl` slices. `@review` is the HITL point, where risk classification
+only on `- mode: hitl` slices. `@review` is the HITL point, where risk classification
 determines whether human review is needed. Conversation output is terse (1-3 lines
 of routing); detail lives in artifacts. Small changes take the Quick lane: ad-hoc
-`@build` writes `review.org` itself, so `@ship` follows directly.
+`@build` writes `review.md` itself, so `@ship` follows directly.
 
 `@build` is an orchestrator that never edits code. Per slice it spawns a
 `slice-builder` child (explore → affected tests and criteria → RED → GREEN →
@@ -97,13 +103,21 @@ values are recognized; quoted strings and YAML 1.1 variants (`yes`, `on`) are no
 
 ## Project State
 
-`.agents/STATE.org` carries cross-session context (branch, position, decisions,
+`.agents/STATE.md` carries cross-session context (branch, position, decisions,
 blockers). Work-scoped handoffs live in `<slug>/handoffs/`; standalone handoffs
 (when no work folder is active) go to `.agents/handoffs/`. `.agents/` is
 disposable and self-ignoring; only `.agents/conventions.md` is tracked. In a linked
 git worktree, `artifact-dir` symlinks the main checkout's untracked `.agents/`
 entries into the worktree, so every worktree shares one set of artifacts and one
-`STATE.org`.
+`STATE.md`.
+
+## Work Index Plane Rule
+
+The work index is one live page for both planes, fed by the roots config tagged
+`personal` and `company` (D6). Any future agent-facing reader of the index returns
+only items under the calling project's root, so company work never leaks into a
+personal session. No agent-facing access is implemented in the current plan; this
+rule binds every script or tool that ever adds it.
 
 ## Review Rules Override
 

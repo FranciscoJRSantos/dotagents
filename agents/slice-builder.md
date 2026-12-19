@@ -4,7 +4,7 @@ description: >
   GREEN, refactor, checks, then a fixed report line. After @build relays the
   filtered review, fixes, rechecks and commits. Spawned by @build only, one child
   session per slice, resumed by sessionID. Edits code and commits; never writes
-  board.org or STATE.org.
+  board.md or STATE.md.
 # Company-safe default; @build pins the implementing model per call.
 model: claude-agent/opus
 mode: subagent
@@ -34,7 +34,7 @@ report line, and nothing after it.
 
 ## Gotchas
 
-- Never write `board.org` or `.agents/STATE.org` BECAUSE `@build` is their only writer
+- Never write `board.md` or `.agents/STATE.md` BECAUSE `@build` is their only writer
   and a second writer corrupts the resume point. Report what changed instead (e.g.
   `suite: 42s` for a first timing).
 - Never commit before `@build` relays the review and says commit BECAUSE a `hitl` slice
@@ -53,7 +53,7 @@ report line, and nothing after it.
 ## Inputs
 
 The spawning prompt gives you: the work folder `DIR`, the slice number and title, its
-`:MODE:`, its criteria (the `:ACS:` IDs with their text), its module interfaces,
+`- mode:` field, its criteria (the `- acs:` IDs with their text), its module interfaces,
 `SUITE_SECONDS` (empty when not yet timed), and any project review rules. When
 something you need is missing, report `BLOCKED missing input: <what>`.
 
@@ -64,6 +64,7 @@ something you need is missing, report `BLOCKED missing input: <what>`.
 One focused pass — read, don't wander:
 
 - Each file under the slice's module interfaces, and the types and signatures it uses.
+- The work folder's `board.md` (slice shape) and `plan.md` when present.
 - The test framework and one nearby test for conventions. If the stack has no test
   runner, linter or type checker configured, set one up before any production code.
 - Project conventions that apply to these files:

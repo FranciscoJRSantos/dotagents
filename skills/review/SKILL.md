@@ -89,7 +89,7 @@ echo "$OUT"
 DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
 ```
 
-- **`ARTIFACT_DIR=…`** (`rc` 0) — set `ARTIFACT_DIR="$DIR"` and pass it to the reviewer in Step 3. The reviewer reads `plan.org` and `board.org` from this folder for context.
+- **`ARTIFACT_DIR=…`** (`rc` 0) — set `ARTIFACT_DIR="$DIR"` and pass it to the reviewer in Step 3. The reviewer reads `plan.md` and `board.md` from this folder for context.
 - **`NONE`**, **`AMBIGUOUS: …`**, or **`NOT FOUND: <slug>`** — the argument was a scope, not a slug. Continue without `ARTIFACT_DIR`; the reviewer falls back to its own `artifact-dir` lookup (and skips plan context when unresolved).
 
 A `LEGACY LAYOUT` warning on stderr means flat files from the old layout are present; they are ignored, so carry on.
@@ -112,12 +112,13 @@ If the user did not specify a scope, use `branch`.
 
 ## Step 1b: Checks — Reuse the Stamp or Run the Suite
 
-`@build` stamps the tree its full suite passed on (`#+CHECKS_PASSED_TREE:`). Reuse
-that result when the tree is unchanged; otherwise run the suite here:
+`@build` stamps the tree its full suite passed on (`checks_passed_tree:` in the
+board's frontmatter). Reuse that result when the tree is unchanged; otherwise run
+the suite here:
 
 ```bash
 TREE=$(~/.agents/bin/checks-stamp tree 2>/dev/null || true)   # empty on a dirty tree
-if [ -n "${ARTIFACT_DIR:-}" ] && ~/.agents/bin/checks-stamp check "$ARTIFACT_DIR/board.org" "$ARTIFACT_DIR/review.org"; then
+if [ -n "${ARTIFACT_DIR:-}" ] && ~/.agents/bin/checks-stamp check "$ARTIFACT_DIR/board.md" "$ARTIFACT_DIR/review.md"; then
   CHECKS=pass                                   # MATCH: reuse, no run
 else
   SUITE=$(~/.agents/bin/suite-cmd || true)
@@ -213,18 +214,18 @@ Review auto-passed. Files: <N>. Checks: pass
 Files: <N> | Risk: <RISK_REASON> | Checks: <CHECKS>
 Files by risk: <escalation-class files first, tests last>
 Not covered: <the Not covered list>
-Findings: <count by severity> — see review.org
+Findings: <count by severity> — see review.md
 ```
 
-**Escalated, company work** (the work folder carries `#+TICKET:` or the branch
-holds a Jira key) — show the same one-liner; the team reviews the MR, so `@ship`
-writes `RISK_REASON` and the Not covered list into the MR description.
+**Escalated, company work** (the work folder's frontmatter carries `ticket:` or the
+branch holds a Jira key) — show the same one-liner; the team reviews the MR, so
+`@ship` writes `risk_reason` and the Not covered list into the MR description.
 
 ---
 
 ## Step 6: Write the Artifact
 
-Determine the artifact location. When Step 1 resolved a folder (`ARTIFACT_DIR` set), write `review.org` there. Otherwise, derive the slug from the current branch name and write to `.agents/artifacts/<slug>/review.org`, or abort if a slug cannot be derived.
+Determine the artifact location. When Step 1 resolved a folder (`ARTIFACT_DIR` set), write `review.md` there. Otherwise, derive the slug from the current branch name and write to `.agents/artifacts/<slug>/review.md`, or abort if a slug cannot be derived.
 
 <!-- agents-gitignore:begin — shared verbatim across every skill that writes into .agents/; make lint-agents checks identity -->
 ```bash
@@ -248,29 +249,32 @@ Derive the status from the reviewer's findings, and the risk from Step 4:
 - `RISK=auto-pass` or `RISK=escalate`
 - `RISK_REASON=<one line>` — the escalation class, heuristic or finding that decided
   it (e.g. `touches auth: app/models/session.rb`), or `no escalation class` on auto-pass
-  — plain words, no markup, because `md2org` rejects Markdown leftovers
+  — plain words, no markup or line breaks, because `fm` writes a single-line scalar
 
 ### With artifact folder
 
-When `ARTIFACT_DIR` is set, write the Step 3b report to a temp file and convert it with `md2org`:
+When `ARTIFACT_DIR` is set, write the Step 3b report at `$ARTIFACT_DIR/review.md`
+and store its metadata in the frontmatter with `fm`:
 
 ```bash
 REPORT_MD=$(mktemp --suffix=.md)
 cat > "$REPORT_MD" <<'EOF'
+# Review
+
 [paste the merged, filtered report from Step 3b here — human findings first, then ## Machine]
 EOF
+cp "$REPORT_MD" "$ARTIFACT_DIR/review.md" && rm -f "$REPORT_MD"
 
-~/.agents/bin/md2org "$REPORT_MD" "$ARTIFACT_DIR/review.org" \
-  REVIEWED_HEAD="$REVIEWED_HEAD" \
-  STATUS="$STATUS" \
-  CHECKS="$CHECKS" \
-  RISK="$RISK" \
-  RISK_REASON="$RISK_REASON" && rm -f "$REPORT_MD"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" title "Review"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" reviewed_head "$REVIEWED_HEAD"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" status "$STATUS"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" checks "$CHECKS"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" risk "$RISK"
+~/.agents/bin/fm set "$ARTIFACT_DIR/review.md" risk_reason "$RISK_REASON"
 ```
 
-`md2org` must exit 0 before you continue. On a non-zero exit it prints `file:line`
-per Markdown leftover and keeps both files: fix the lines in `$REPORT_MD` and run it
-again.
+Check the fields with `~/.agents/bin/fm keys "$ARTIFACT_DIR/review.md"`; they must
+include `reviewed_head`, `status`, `checks`, `risk` and `risk_reason`.
 
 When checks passed on a clean tree, stamp the review with the tree captured in
 Step 1b, so `@ship` can reuse it. `write` refuses if a commit landed since Step 1b,
@@ -278,13 +282,16 @@ and a dirty tree left `TREE` empty — both leave no stamp, which is correct:
 
 ```bash
 if [ "$CHECKS" = pass ] && [ -n "$TREE" ] && [ -n "${ARTIFACT_DIR:-}" ]; then
-  ~/.agents/bin/checks-stamp write "$ARTIFACT_DIR/review.org" "$TREE"
+  ~/.agents/bin/checks-stamp write "$ARTIFACT_DIR/review.md" "$TREE"
 fi
 ```
 
-The resulting `review.org` has `#+REVIEWED_HEAD:`, `#+STATUS:`, `#+CHECKS:`, `#+RISK:` and `#+RISK_REASON:` keywords at the top, followed by the report body. `@ship` reads these keywords, checks that `REVIEWED_HEAD` still matches HEAD (or that only `fixup!` commits follow), and blocks on `STATUS: has-findings`.
+The resulting `review.md` has the frontmatter fields `reviewed_head`, `status`,
+`checks`, `risk` and `risk_reason` at the top, followed by the report body.
+`@ship` reads these fields with `fm`, checks that `reviewed_head` still matches HEAD
+(or that only `fixup!` commits follow), and blocks on `status: has-findings`.
 
-If `ARTIFACT_DIR` is not set (the argument was a scope, not a slug), derive the slug from the current branch name and write the review report to `.agents/artifacts/<slug>/review.org`, or abort if a slug cannot be derived.
+If `ARTIFACT_DIR` is not set (the argument was a scope, not a slug), derive the slug from the current branch name and write the review report to `.agents/artifacts/<slug>/review.md`, or abort if a slug cannot be derived.
 
 Run `/clear` before `@ship` to start the ship step in a fresh context window.
 

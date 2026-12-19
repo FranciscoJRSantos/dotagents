@@ -1,7 +1,7 @@
 ---
 name: build
 description: >
-  Orchestrates vertical-slice implementation. Reads plan.org and board.org from the
+  Orchestrates vertical-slice implementation. Reads plan.md and board.md from the
   work's .agents/artifacts/<slug>/ folder, spawns a slice-builder child per slice
   (test-first), reviews it with a reviewer child, filters the findings, relays them
   back, and records each commit on the board. Never edits code. Pauses only on
@@ -17,16 +17,16 @@ description: >
 `@build` is the orchestrator: it picks the slice, spawns a `slice-builder` child
 session that implements it test-first, spawns a `reviewer` child on the result,
 filters the findings, relays them to the same builder by `sessionID`, and records
-the commit. It never edits code. During a build it is the only writer of `board.org`
-and `.agents/STATE.org` — the builder never writes either, and `@handoff` and
-`@assess` also sync `STATE.org`; each slice's Org TODO keyword (`TODO`, `DOING`,
-`DONE`, `SKIPPED`) and `:COMMIT:` are the resume point, so `/clear` never loses it.
+the commit. It never edits code. During a build it is the only writer of `board.md`
+and `.agents/STATE.md` — the builder never writes either, and `@handoff` and
+`@assess` also sync `STATE.md`; each slice's `status` field (`TODO`, `DOING`,
+`DONE`, `SKIPPED`) and `commit` field are the resume point, so `/clear` never loses it.
 
-Slices run unattended unless the board marks them `:MODE: hitl`; those pause before
+Slices run unattended unless the board marks them `- mode: hitl`; those pause before
 the commit for the user. The full-branch human gate is `@review`.
 
 With no work folder, it runs in **ad-hoc mode**, the Quick lane: one goal, one
-criterion, one reviewed commit, and a `review.org` so `@ship` can follow directly.
+criterion, one reviewed commit, and a `review.md` so `@ship` can follow directly.
 
 Where work runs: interactive judgment (picking, filtering, approvals) stays in this
 session; each slice builder and each reviewer pass is a child session (model pinned
@@ -39,7 +39,7 @@ per call, resumable by `sessionID`, nesting depth 1 — children spawn nothing).
 **Conversation is routing only.** Keep conversation output to 1-3 lines per slice.
 Write all detail to artifacts.
 
-- Slice progress → `board.org`; decisions → `STATE.org`
+- Slice progress → `board.md`; decisions → `STATE.md`
 - Conversation: "Slice 1/N → commit abc1234 → next"
 
 ---
@@ -63,10 +63,10 @@ company branch pass.
 
 - Never edit code yourself, even a one-line fix BECAUSE the builder holds the slice's
   context and test evidence; relay the fix to it by `sessionID` instead.
-- Change `board.org` only with the `sed` blocks in Steps 3 and 8 (and the
-  `#+SUITE_SECONDS:` line in Step 4), never with the edit tool BECAUSE every slice has
-  an identical `:COMMIT:` line and the `sed` range keeps a change inside one slice's
-  drawer. Run `org-check` after every change.
+- Change `board.md` only with the `sed` blocks in Steps 3 and 8 (and `fm set` for
+  `suite_seconds` in Step 4), never with the edit tool BECAUSE every slice has an
+  identical `- commit:` line and the line-scoped `sed` keeps a change inside one
+  slice. Run `board-check` after every change.
 - Always validate a builder's last line with `~/.agents/bin/slice-report` BECAUSE it is
   the only contract between the child and you; on an invalid line, resume the builder
   and ask for the line again.
@@ -143,16 +143,16 @@ DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
 ```
 
 - **`ARTIFACT_DIR=…`** (`rc` 0, possibly after `REOPENED: <slug>`) — read the board
-  and the plan, then go to Step 2. An ad-hoc folder has no `plan.org`; the board's
+  and the plan, then go to Step 2. An ad-hoc folder has no `plan.md`; the board's
   acceptance criterion stands in for it:
 
   ```bash
-  cat "$DIR/board.org"
-  [ -f "$DIR/plan.org" ] && cat "$DIR/plan.org"
+  cat "$DIR/board.md"
+  [ -f "$DIR/plan.md" ] && cat "$DIR/plan.md"
   ```
 
-  If the folder has no `board.org` (a grill log that was never planned), ask:
-  > "`<slug>` has no `board.org`. Run `@arch <slug>` first, or continue in ad-hoc
+  If the folder has no `board.md` (a grill log that was never planned), ask:
+  > "`<slug>` has no `board.md`. Run `@arch <slug>` first, or continue in ad-hoc
   > mode in this folder?"
 - An **epic key** as the argument — check before this block: an argument shaped like
   `[A-Z]+-[0-9]+` with no folder of that name is fetched
@@ -188,7 +188,7 @@ echo "$SLUG"
 > "I'll keep this work in `.agents/artifacts/<slug>/`. OK, or another name?"
 
 On `EXISTS`, ask for another name. When Step 1 resolved a folder without
-`board.org`, skip the proposal and use that folder's slug. Then make sure `.agents/`
+`board.md`, skip the proposal and use that folder's slug. Then make sure `.agents/`
 ignores its own state:
 
 <!-- agents-gitignore:begin — shared verbatim across every skill that writes into .agents/; make lint-agents checks identity -->
@@ -199,60 +199,63 @@ mkdir -p .agents
 ```
 <!-- agents-gitignore:end -->
 
-Write a one-slice `board.org` — the `@arch` board template with the acceptance
+Write a one-slice `board.md` — the `@arch` board template with the acceptance
 criterion where the module interfaces would go — and check it:
 
 ```bash
 SLUG=<the confirmed slug>
 DIR=".agents/artifacts/$SLUG"
 mkdir -p "$DIR"
-cat > "$DIR/board.org" <<'EOF'
-#+TITLE: Board: <goal>
-#+CREATED: <ISO 8601 timestamp, UTC>
-#+TODO: TODO DOING | DONE SKIPPED
+cat > "$DIR/board.md" <<'EOF'
+# Board: <goal>
 
-* TODO Slice 1: <goal>
-:PROPERTIES:
-:SLICE: 1
-:MODE: afk
-:BLOCKS:
-:BLOCKED_BY:
-:ACS: AC1
-:COMMIT:
-:END:
+## Slice 1: <goal>
+- status: TODO
+- mode: afk
+- blocks:
+- blocked_by:
+- acs: AC1
+- commit:
+
 <goal>
 
-** Acceptance criterion
+### Acceptance criterion
 - AC1: <the acceptance criterion>
 EOF
-~/.agents/bin/org-check "$DIR/board.org"
+~/.agents/bin/fm set "$DIR/board.md" title "Board: <goal>"
+~/.agents/bin/board-check "$DIR/board.md"
 ```
 
-Write Org markup in the placeholders (`=path=`, `~code~`), never backticks. Then:
+Write Markdown inline code (`path` and `` `code` ``) in the placeholders. Then:
 
 1. Skip Step 2 — the board has one slice.
 2. Sync the board to `todowrite` via [Visual Progress Sync](#visual-progress-sync) — one slice, status `pending`.
 3. Pass the acceptance criterion (`AC1`) where the builder would get the slice's
    criteria and module interfaces.
 4. Run Steps 3–10 with slice `N = 1` and `mode: afk`.
-5. **Quick lane:** after Step 10, write `review.org` from the slice review, so `@ship`'s
+5. **Quick lane:** after Step 10, write `review.md` from the slice review, so `@ship`'s
    gate passes without a separate `@review`. Use the filtered report from Step 6 (in the
-   `review-rules.md` format) and decide `RISK` with `@review`'s Step 4 rule (checks pass,
+   `review-rules.md` format) and decide `risk` with `@review`'s Step 4 rule (checks pass,
    no Critical or Warning, no escalation class):
 
    ```bash
    REPORT_MD=$(mktemp --suffix=.md)
    cat > "$REPORT_MD" <<'EOF'
+   # Review
+
    [the filtered slice report from Step 6]
    EOF
-   ~/.agents/bin/md2org "$REPORT_MD" "$DIR/review.org" \
-     REVIEWED_HEAD="$(git rev-parse HEAD)" STATUS="<clean|has-findings>" \
-     CHECKS="<pass when Step 10 stamped, not-run when it found no suite, else fail>" \
-     RISK="<auto-pass|escalate>" RISK_REASON="<one line, plain words>" && rm -f "$REPORT_MD"
+   cp "$REPORT_MD" "$DIR/review.md" && rm -f "$REPORT_MD"
+   ~/.agents/bin/fm set "$DIR/review.md" title "Review"
+   ~/.agents/bin/fm set "$DIR/review.md" reviewed_head "$(git rev-parse HEAD)"
+   ~/.agents/bin/fm set "$DIR/review.md" status "<clean|has-findings>"
+   ~/.agents/bin/fm set "$DIR/review.md" checks "<pass when Step 10 stamped, not-run when it found no suite, else fail>"
+   ~/.agents/bin/fm set "$DIR/review.md" risk "<auto-pass|escalate>"
+   ~/.agents/bin/fm set "$DIR/review.md" risk_reason "<one line, plain words>"
    ```
 
-   If Step 10 needed a fixup, that fix was never reviewed: set `RISK=escalate` with
-   `RISK_REASON=unreviewed fixup after the full suite failed`.
+   If Step 10 needed a fixup, that fix was never reviewed: set `risk` to `escalate`
+   with `risk_reason` = `unreviewed fixup after the full suite failed`.
 
    An escalated risk means the change deserves the full lane: say so and suggest
    `@review` before `@ship`.
@@ -263,29 +266,31 @@ Ad-hoc mode skips only the plan. It never skips test-first, the review, or the c
 
 ## Step 2: Display the Board and Pick the Slice
 
-List every slice with its keyword, mode, blockers and commit, and derive the resume
-point: the first `DOING` slice, else the first `TODO` slice whose `:BLOCKED_BY:`
+List every slice with its status, mode, blockers and commit, and derive the resume
+point: the first `DOING` slice, else the first `TODO` slice whose `- blocked_by:`
 slices are all `DONE`. `READY:` lists every unblocked `TODO` slice (parallel
 candidates):
 
 ```bash
 awk '
-  /^\* [A-Z]+ Slice [0-9]+:/ {
-    n++; kw[n] = $2; id[n] = $4; sub(/:$/, "", id[n]); state[id[n]] = $2
-    t = $0; sub(/^\* [A-Z]+ Slice [0-9]+: */, "", t); title[n] = t
-    mode[n] = "afk"; bb[n] = ""; sha[n] = ""; drawer = 0; next
+  /^## Slice [0-9]+:/ {
+    n++
+    line = $0; sub(/^## Slice /, "", line)
+    id[n] = line; sub(/:.*/, "", id[n])
+    title[n] = $0; sub(/^## Slice [0-9]+: */, "", title[n])
+    st[n] = "TODO"; mode[n] = "afk"; bb[n] = ""; sha[n] = ""
+    next
   }
-  n && /^:PROPERTIES:$/ { drawer = 1; next }
-  /^:END:$/ { drawer = 0; next }
-  drawer && $1 == ":MODE:" { mode[n] = $2 }
-  drawer && $1 == ":BLOCKED_BY:" { $1 = ""; bb[n] = substr($0, 2) }
-  drawer && $1 == ":COMMIT:" { sha[n] = $2 }
+  n && /^- status:/ { st[n] = $0; sub(/^- status:[[:space:]]*/, "", st[n]); state[id[n]] = st[n]; next }
+  n && /^- mode:/ { mode[n] = $0; sub(/^- mode:[[:space:]]*/, "", mode[n]); next }
+  n && /^- blocked_by:/ { bb[n] = $0; sub(/^- blocked_by:[[:space:]]*/, "", bb[n]); next }
+  n && /^- commit:/ { sha[n] = $0; sub(/^- commit:[[:space:]]*/, "", sha[n]); next }
   END {
     for (i = 1; i <= n; i++) {
-      printf "%-3s %-7s %-4s blocked_by: %-6s commit: %-8s %s\n", id[i], kw[i], mode[i],
+      printf "%-3s %-7s %-4s blocked_by: %-6s commit: %-8s %s\n", id[i], st[i], mode[i],
         (bb[i] == "" ? "-" : bb[i]), (sha[i] == "" ? "-" : sha[i]), title[i]
-      if (kw[i] == "DOING" && doing == "") doing = id[i]
-      if (kw[i] == "TODO") {
+      if (st[i] == "DOING" && doing == "") doing = id[i]
+      if (st[i] == "TODO") {
         todo = 1; ok = 1; k = split(bb[i], b, " ")
         for (j = 1; j <= k; j++) if (state[b[j]] != "DONE") ok = 0
         if (ok) ready = ready " " id[i]
@@ -298,7 +303,7 @@ awk '
     else print "NEXT: none — every slice is DONE or SKIPPED"
     if (ready != "") print "READY:" ready
   }
-' "$DIR/board.org"
+' "$DIR/board.md"
 ```
 
 Then sync the board state to OpenCode's visual progress via [Visual Progress Sync](#visual-progress-sync).
@@ -315,13 +320,13 @@ Show the listing to the user, then act on `NEXT:`:
   `DONE` unblocks. Show the blockers and ask how to proceed.
 - **`every slice is DONE or SKIPPED`** — warn:
   > "Implementation appears already complete. Run `@review` to review the changes,
-  > or read `plan.org` and `board.org` for a full overview."
+  > or read `plan.md` and `board.md` for a full overview."
 
 ## Visual Progress Sync
 
-After reading the board state, sync it to OpenCode's built-in `todowrite` tool for visual progress in the UI. This is a one-way sync: `board.org` remains the persistent, version-controlled source of truth; `todowrite` provides ephemeral visual feedback during the session.
+After reading the board state, sync it to OpenCode's built-in `todowrite` tool for visual progress in the UI. This is a one-way sync: `board.md` remains the persistent, version-controlled source of truth; `todowrite` provides ephemeral visual feedback during the session.
 
-Map each slice's Org keyword to a todowrite status:
+Map each slice's `status` field to a todowrite status:
 - `TODO` → `pending`
 - `DOING` → `in_progress`
 - `DONE` → `completed`
@@ -333,19 +338,19 @@ Call `todowrite` with the slice list:
 await tools.todowrite({
   todos: [
     { content: "Slice 1: Shared scripts", status: "completed" },
-    { content: "Slice 2: @spec/@arch write Org", status: "in_progress" },
-    { content: "Slice 3: @build uses board.org", status: "pending" }
+    { content: "Slice 2: @spec/@arch write Markdown", status: "in_progress" },
+    { content: "Slice 3: @build uses board.md", status: "pending" }
   ]
 });
 ```
 
-The slice titles come from the `* TODO Slice N: <title>` headings in `board.org`. Parse them from the Step 2 awk output you already see.
+The slice titles come from the `## Slice N: <title>` headings in `board.md`. Parse them from the Step 2 awk output you already see.
 
 This sync runs:
 - After Step 2 (initial board display)
 - After Step 8 (each slice marked DONE)
 
-`board.org` is the source of truth. If `todowrite` fails or is unavailable, continue — the board state is what matters.
+`board.md` is the source of truth. If `todowrite` fails or is unavailable, continue — the board state is what matters.
 
 ### 2a: Create Slice Branch (certified projects only)
 
@@ -401,11 +406,9 @@ if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
     git checkout "$SLICE_BRANCH"
   else
     # Determine parent branch from dependency graph
-    # Read blocked_by from board.org for this slice
-    BLOCKED_BY=$(awk -v n="$SLICE_ID" '
-      /^\* [A-Z]+ Slice [0-9]+:/ { in_slice = ($4 == n":"); next }
-      in_slice && /^:BLOCKED_BY:/ { $1=""; gsub(/^ +/,"",$0); print; exit }
-    ' "$DIR/board.org")
+    # Read blocked_by from board.md for this slice
+    BLOCKED_BY=$(sed -n "/^## Slice $SLICE_ID:/,/^## /p" "$DIR/board.md" |
+      sed -n 's/^- blocked_by:[[:space:]]*//p' | head -1)
     BLOCKED_BY_COUNT=$(echo "$BLOCKED_BY" | awk '{print NF}')
     
     if [ "$BLOCKED_BY_COUNT" -eq 0 ]; then
@@ -444,17 +447,17 @@ For non-certified projects, continue on the current branch.
 
 ## Step 3: Mark the Slice DOING
 
-Set the chosen slice's keyword to `DOING`. The pattern ends in `Slice $N:`, so
+Set the chosen slice's `- status:` to `DOING`. The pattern ends in `Slice $N:`, so
 Slice 1 never matches Slice 10:
 
 ```bash
-BOARD="$DIR/board.org"
+BOARD="$DIR/board.md"
 N=<slice number>
-sed -i "s/^\* [A-Z]* Slice $N:/* DOING Slice $N:/" "$BOARD"
-~/.agents/bin/org-check "$BOARD" && grep "^\* [A-Z]* Slice $N:" "$BOARD"
+sed -i "/^## Slice $N:/,/^## / s/^- status:.*/- status: DOING/" "$BOARD"
+~/.agents/bin/board-check "$BOARD" && grep -A 6 "^## Slice $N:" "$BOARD"
 ```
 
-The output must show `* DOING Slice <N>:`; `org-check` must pass before you continue.
+The output must show `- status: DOING`; `board-check` must pass before you continue.
 
 ---
 
@@ -464,19 +467,19 @@ Gather the slice's inputs from the board and plan, then spawn one `slice-builder
 child with the implementing model (Subagent Routing):
 
 ```bash
-BOARD="$DIR/board.org" PLAN="$DIR/plan.org"
-awk -v h="^[*] [A-Z]+ Slice $N:" '$0 ~ h {p=1; print; next} /^\* / {p=0} p' "$BOARD"   # drawer, description, module interfaces
-ACS=$(sed -n "/^\* [A-Z]* Slice $N:/,/^:END:/s/^:ACS:[[:space:]]*//p" "$BOARD")
+BOARD="$DIR/board.md" PLAN="$DIR/plan.md"
+sed -n "/^## Slice $N:/,/^## /p" "$BOARD"   # heading, fields, description, module interfaces
+ACS=$(sed -n "/^## Slice $N:/,/^## / s/^- acs:[[:space:]]*//p" "$BOARD" | head -1)
 AC_LINE='^[[:space:]]*- (\[[ X-]\] )?AC[0-9]+|^\|[[:space:]]*AC[0-9]+[[:space:]]*\|'
 for ac in $ACS; do grep -hE "$AC_LINE" "$PLAN" "$BOARD" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
-sed -n 's/^#+SUITE_SECONDS:[[:space:]]*//p' "$BOARD"
+~/.agents/bin/fm get "$BOARD" suite_seconds 2>/dev/null || true
 ```
 
-The prompt carries: `DIR`, the slice number, title and `:MODE:`, each criterion's ID
+The prompt carries: `DIR`, the slice number, title and `- mode`, each criterion's ID
 and text, the module interfaces, `SUITE_SECONDS` (or empty), the project review rules
 (`.agents/review.md`), and for a resumed `DOING` slice, that the working tree may hold
-partial work. Company work: the criteria come from `board.org` (copied from the
-ticket by `@arch`) instead of `plan.org`.
+partial work. Company work: the criteria come from `board.md` (copied from the
+ticket by `@arch`) instead of `plan.md`.
 
 The builder ends with one line. Check it, and keep the builder's `sessionID`:
 
@@ -491,11 +494,11 @@ The builder ends with one line. Check it, and keep the builder's `sessionID`:
   input: show the user the reason (and the exact command for an auth gate), wait for
   their answer, then resume the builder with it.
 
-When the builder printed `suite: <N>s` and the board has no `#+SUITE_SECONDS:`, record
-it (line 1 is `#+TITLE:`):
+When the builder printed `suite: <N>s` and the board has no `suite_seconds`
+frontmatter field, record it:
 
 ```bash
-sed -i "1a #+SUITE_SECONDS: <N>" "$BOARD" && ~/.agents/bin/org-check "$BOARD"
+~/.agents/bin/fm set "$BOARD" suite_seconds "<N>" && ~/.agents/bin/board-check "$BOARD"
 ```
 
 ---
@@ -510,7 +513,7 @@ from `DOING`: paths already dirty before the builder started are then unrelated
 Step 4, name them in the reviewer's prompt as out of scope, and drop findings that
 cite them. On a resumed `DOING` slice those paths are the earlier builder's partial
 work for this slice — everything is in scope. The reviewer reads the slice's
-`:ACS:` criteria itself. Paste `.agents/review.md` rules into its prompt.
+`- acs:` criteria itself. Paste `.agents/review.md` rules into its prompt.
 
 ---
 
@@ -532,8 +535,8 @@ decisions.
    second, any surviving **Critical** pauses the slice for the user with the
    `question` tool — the same *Commit* / *Adjust* / *Skip* choice as a `hitl` slice,
    even on an `afk` slice; surviving Warnings are recorded as a blocker in
-   `STATE.org` and the slice continues.
-2. **`:MODE: hitl` slice** — pause before the commit and ask with the `question` tool.
+   `STATE.md` and the slice continues.
+2. **`- mode: hitl` slice** — pause before the commit and ask with the `question` tool.
    Show the diff stat, the criteria → test map from the report line and any
    surviving findings or questions, then offer *Commit*, *Adjust* (relay the user's
    notes to the builder, then repeat from Step 5) or *Skip* (mark `SKIPPED` in
@@ -547,55 +550,55 @@ decisions.
 
 A correction to an earlier slice — from a later slice, this review or the final
 `@review` — goes to a builder as a **Fixup** instruction against that slice's
-`:COMMIT:` sha (`git commit --fixup=<sha>`); `@ship` autosquashes it. If `:COMMIT:` is
+`commit` sha (`git commit --fixup=<sha>`); `@ship` autosquashes it. If `commit` is
 empty, ask which commit to target.
 
 ---
 
-## Step 8: Update the Board and STATE.org
+## Step 8: Update the Board and STATE.md
 
-Mark the slice `DONE` and record its commit. The second `sed` is scoped to the
-range from the slice's heading to the end of its drawer, so it changes only that
-slice's `:COMMIT:` line:
+Mark the slice `DONE` and record its commit. Both `sed` commands are scoped to the
+range from the slice's heading to the next `## ` heading, so they change only that
+slice's `- status:` and `- commit:` lines:
 
 ```bash
-BOARD="$DIR/board.org"
+BOARD="$DIR/board.md"
 N=<slice number>
 SHA=<sha from the builder's DONE line>
-sed -i "s/^\* [A-Z]* Slice $N:/* DONE Slice $N:/" "$BOARD"
-sed -i "/^\* [A-Z]* Slice $N:/,/^:END:/ s/^:COMMIT:.*/:COMMIT: $SHA/" "$BOARD"
-~/.agents/bin/org-check "$BOARD" && sed -n "/^\* [A-Z]* Slice $N:/,/^:END:/p" "$BOARD"
+sed -i "/^## Slice $N:/,/^## / s/^- status:.*/- status: DONE/" "$BOARD"
+sed -i "/^## Slice $N:/,/^## / s/^- commit:.*/- commit: $SHA/" "$BOARD"
+~/.agents/bin/board-check "$BOARD" && sed -n "/^## Slice $N:/,/^## /p" "$BOARD"
 ```
 
-The output must show `* DONE Slice <N>:` and `:COMMIT: <sha>`. A slice the user
+The output must show `- status: DONE` and `- commit: <sha>`. A slice the user
 drops is marked the same way with `SKIPPED` and no commit (first `sed` only).
 
-Then update `.agents/STATE.org`, the repo-wide state, with `POSITION` set to where
-the work stands — for example `build — slice 3 committed (abc1234)`. The block rewrites the keyword
-header — keeping `#+CREATED:` and everything below the header — and creates the file
-with empty `* Decisions` and `* Blockers` sections when it is missing:
+Then update `.agents/STATE.md`, the repo-wide state, with `position` set to where
+the work stands — for example `build — slice 3 committed (abc1234)`. The block keeps
+existing frontmatter fields and body and creates the file with empty `## Decisions`
+and `## Blockers` sections when it is missing:
 
 ```bash
-# Through the link a worktree shares: STATE.org is repo-wide, so with two active
+# Through the link a worktree shares: STATE.md is repo-wide, so with two active
 # worktrees the last writer sets the position.
-STATE=$(readlink -f .agents/STATE.org)
-[ -n "$STATE" ] && [ -d "$(dirname "$STATE")" ] || { echo "STATE.org not resolvable: run artifact-dir from the project root" >&2; exit 1; }
+STATE=$(readlink -f .agents/STATE.md)
+[ -n "$STATE" ] && [ -d "$(dirname "$STATE")" ] || { echo "STATE.md not resolvable: run artifact-dir from the project root" >&2; exit 1; }
 POSITION=<position>
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-CREATED=$(grep -m1 '^#+CREATED:' "$STATE" 2>/dev/null | cut -d' ' -f2)
-BODY=$(sed '1,/^$/d' "$STATE" 2>/dev/null)
-{
-  printf '#+TITLE: State\n#+CREATED: %s\n#+UPDATED: %s\n#+BRANCH: %s\n#+POSITION: %s\n\n' \
-    "${CREATED:-$NOW}" "$NOW" "$(git branch --show-current)" "$POSITION"
-  printf '%s\n' "${BODY:-$(printf '* Decisions\n\n* Blockers')}"
-} > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
-~/.agents/bin/org-check "$STATE"
+[ -f "$STATE" ] || printf '# State\n\n## Decisions\n\n## Blockers\n' > "$STATE"
+CREATED=$(~/.agents/bin/fm get "$STATE" created 2>/dev/null || true)
+~/.agents/bin/fm set "$STATE" title "State"
+~/.agents/bin/fm set "$STATE" created "${CREATED:-$NOW}"
+~/.agents/bin/fm set "$STATE" updated "$NOW"
+~/.agents/bin/fm set "$STATE" branch "$(git branch --show-current)"
+~/.agents/bin/fm set "$STATE" position "$POSITION"
 ```
 
-Add the slice's decisions under `* Decisions`, and its blockers plus the builder's
+Add the slice's decisions under `## Decisions`, and its blockers plus the builder's
 deferred items (pre-existing failures it left alone, issues past three fix attempts)
-under `* Blockers`, one `- <YYYY-MM-DD> — <text>` item each, in Org markup (`=path=`, `~code~`, never
-backticks). Run `org-check "$STATE"` again; it must pass.
+under `## Blockers`, one `- <YYYY-MM-DD> — <text>` item each, in Markdown (`path`,
+`` `code` ``). Read the fields back with `fm get` and `fm keys` to
+confirm them.
 
 Then sync the updated board state to `todowrite` via [Visual Progress Sync](#visual-progress-sync), so the UI reflects the slice now being DONE.
 
@@ -644,7 +647,7 @@ if [ -z "$SUITE" ]; then
 elif [ -z "$TREE" ]; then
   echo "Dirty tree — commit the stray change, then run this block again"
 elif $SUITE; then
-  ~/.agents/bin/checks-stamp write "$DIR/board.org" "$TREE"
+  ~/.agents/bin/checks-stamp write "$DIR/board.md" "$TREE"
 else
   echo "FULL SUITE FAILED"
 fi
@@ -659,14 +662,14 @@ fi
    introduced it with `git bisect` over the slice commits (good = the commit before
    Slice 1, bad = HEAD, `git bisect run <failing test command>`). If bisect blames
    the base commit, or the builder already reported the failure as pre-existing, it
-   predates this work: record it as a blocker in `STATE.org`, leave the board
+   predates this work: record it as a blocker in `STATE.md`, leave the board
    unstamped, and finish — `@review` runs the suite itself. Otherwise spawn a builder
    with a **Fixup** instruction against that slice's sha (Step 7; the builder runs
    `git commit --fixup=<sha>`) and run this step once more. If the suite still
-   fails after that one fixup round, record it as a blocker in `STATE.org`, leave
+   fails after that one fixup round, record it as a blocker in `STATE.md`, leave
    the board unstamped, and finish.
 
-3. Update `.agents/STATE.org` with the Step 8 block, `POSITION` set to `build — complete`
+3. Update `.agents/STATE.md` with the Step 8 block, `position` set to `build — complete`
 
 Display completion message:
 
@@ -683,7 +686,7 @@ Checks: ✅ passing  (or: ⚠️  see failures above)
 Next step: run @review for a risk-routed code review.
 ```
 
-That closing applies to planned work; the Quick lane writes `review.org` (ad-hoc
+That closing applies to planned work; the Quick lane writes `review.md` (ad-hoc
 item 5) and goes to `@ship`. Run `/clear` before `@review` to keep review context
 focused.
 
@@ -697,5 +700,5 @@ A good run of this skill:
 - Filters every Critical and Warning before it reaches a builder
 - Pauses `hitl` slices before the commit, and only those
 - Commits one slice per commit with a why-body citing its criteria
-- Keeps `board.org` and `STATE.org` single-writer and `org-check` clean
+- Keeps `board.md` and `STATE.md` single-writer and `board-check` clean
 - Ends with one stamped full-suite run, so `@review` and `@ship` reuse it

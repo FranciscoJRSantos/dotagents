@@ -13,7 +13,7 @@ decision tree depth-first, resolving dependencies between decisions one by
 one. Always explores the codebase before asking a question if the answer is
 knowable from code.
 
-Produces a decision log (`.agents/artifacts/<slug>/decisions.org`) that
+Produces a decision log (`.agents/artifacts/<slug>/decisions.md`) that
 `@arch <slug>` consumes downstream.
 
 ---
@@ -128,7 +128,7 @@ done
 On `NO SLUG` (the topic has no letters or digits), ask for a short topic name and
 regenerate. On `EXISTS`, do not overwrite blindly: show the path and ask whether to
 pick a different topic name or to continue that work. To continue, move an archived
-folder back with `~/.agents/bin/artifact-dir <slug>`, read its `decisions.org`, and
+folder back with `~/.agents/bin/artifact-dir <slug>`, read its `decisions.md`, and
 write the merged log (old and new decisions) back to the same path.
 
 First make sure `.agents/` ignores its own state:
@@ -141,57 +141,61 @@ mkdir -p .agents
 ```
 <!-- agents-gitignore:end -->
 
-Write the log as Markdown and convert it with `md2org`, which runs pandoc, stamps
-the `#+KEY:` keywords on top and runs `org-check`. Never write YAML frontmatter:
-metadata goes in as `KEY=VAL` arguments. Set `TICKET` to the Jira key when the
-specced work maps to a ticket, so `@arch <KEY>` can find this log; leave it empty
-otherwise (an empty value is omitted, never written as `null`). The body has no
-`# Title` line — the title is the `TITLE` keyword — so its top-level sections use
-`#`:
+Write the log as Markdown at `$DIR/decisions.md` with flat YAML frontmatter for
+its metadata. Set `ticket` to the Jira key when the specced work maps to a ticket,
+so `@arch <KEY>` can find this log, and `parent` to its parent epic when known;
+leave either empty otherwise (an empty value is omitted, never written as
+`null`). The body has one top-level heading and its sections use `##`:
 
 ```bash
 TICKET=""   # or the Jira key, e.g. PROJ-123
-~/.agents/bin/md2org - "$DIR/decisions.org" TITLE="<topic, human-readable>" TICKET="$TICKET" <<'EOF'
-# Context
+PARENT=""   # or the parent epic key, when known
+cat > "$DIR/decisions.md" <<'EOF'
+# Decisions: <topic, human-readable>
+
+## Context
 
 <what was being specced — user's original description>
 
-# Resolved Decisions
+## Resolved Decisions
 
-## D1: <question>
-
-- **Answer**: <resolved answer>
-- **Rationale**: <why>
-- **Informs**: <which downstream decisions this feeds into>
-
-## D2: <question>
+### D1: <question>
 
 - **Answer**: <resolved answer>
 - **Rationale**: <why>
 - **Informs**: <which downstream decisions this feeds into>
 
-# Open Questions
+### D2: <question>
+
+- **Answer**: <resolved answer>
+- **Rationale**: <why>
+- **Informs**: <which downstream decisions this feeds into>
+
+## Open Questions
 
 - <any decisions left unresolved; otherwise "None">
 
-# Blocked Decisions
+## Blocked Decisions
 
 - <any decisions that couldn't be resolved because open questions blocked them; otherwise "None">
 
-# Recommended Next Steps
+## Recommended Next Steps
 
 - `@arch <slug>` — to create an implementation plan from resolved decisions
 - Post to Jira via MCP — to turn these decisions into a ticket
 EOF
+~/.agents/bin/fm set "$DIR/decisions.md" title "Decisions: <topic, human-readable>"
+~/.agents/bin/fm set "$DIR/decisions.md" ticket "$TICKET"
+~/.agents/bin/fm set "$DIR/decisions.md" parent "$PARENT"
 ```
 
-`md2org` must exit 0 before you continue. On a non-zero exit it prints
-`file:line` for each Markdown leftover and keeps the file: fix those lines in the
-Markdown and run it again.
+Check the frontmatter with `~/.agents/bin/fm keys "$DIR/decisions.md"`; it must
+list `title` (plus `ticket` and `parent` when set).
 
 The log is local working state, not the record. Each decision must reach the
 commit message of the work it drives — that is where the "why" lives on.
-`@arch <slug>` (or `@arch <KEY>` via `#+TICKET:`) reads it without any Jira access.
+`@arch <slug>` (or `@arch <KEY>` via the frontmatter `ticket:`) reads it without
+any Jira access.
 
 End with a concise summary confirming the artifact was saved.
 

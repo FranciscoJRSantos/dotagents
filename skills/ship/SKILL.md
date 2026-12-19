@@ -136,7 +136,7 @@ tree is unchanged, the checks already passed on exactly this code — skip to St
 ```bash
 OUT=$(~/.agents/bin/artifact-dir "<slug from the invocation, or empty>" 2>/dev/null)
 DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
-[ -n "$DIR" ] && ~/.agents/bin/checks-stamp check "$DIR/board.org" "$DIR/review.org"
+[ -n "$DIR" ] && ~/.agents/bin/checks-stamp check "$DIR/board.md" "$DIR/review.md"
 ```
 
 - **`MATCH`** — report `Checks: reused (tree <short hash> passed in @build/@review)`
@@ -231,25 +231,25 @@ echo "$OUT"
 DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
 ```
 
-- **`ARTIFACT_DIR=…`** (`rc` 0) — set `ARTIFACT_DIR="$DIR"` and read `review.org` from there.
+- **`ARTIFACT_DIR=…`** (`rc` 0) — set `ARTIFACT_DIR="$DIR"` and read `review.md` from there.
 - **`NONE`**, **`AMBIGUOUS: …`**, or **`NOT FOUND: <slug>`** — abort with an error.
 
 
-Read `review.org` and extract the keywords:
+Read `review.md` and extract the frontmatter fields:
 
 ```bash
-REVIEW_FILE="$ARTIFACT_DIR/review.org"
+REVIEW_FILE="$ARTIFACT_DIR/review.md"
 if [ -f "$REVIEW_FILE" ]; then
-  REVIEWED_HEAD=$(grep -m1 '^#+REVIEWED_HEAD:' "$REVIEW_FILE" | cut -d' ' -f2)
-  STATUS=$(grep -m1 '^#+STATUS:' "$REVIEW_FILE" | cut -d' ' -f2)
-  RISK=$(grep -m1 '^#+RISK:' "$REVIEW_FILE" | cut -d' ' -f2)
-  RISK_REASON=$(grep -m1 '^#+RISK_REASON:' "$REVIEW_FILE" | cut -d' ' -f2-)
+  REVIEWED_HEAD=$(~/.agents/bin/fm get "$REVIEW_FILE" reviewed_head 2>/dev/null || true)
+  STATUS=$(~/.agents/bin/fm get "$REVIEW_FILE" status 2>/dev/null || true)
+  RISK=$(~/.agents/bin/fm get "$REVIEW_FILE" risk 2>/dev/null || true)
+  RISK_REASON=$(~/.agents/bin/fm get "$REVIEW_FILE" risk_reason 2>/dev/null || true)
 else
   echo "NO_REVIEW"
 fi
 ```
 
-`@review` records the commit it reviewed as `#+REVIEWED_HEAD:` in the artifact. Compare it with the current HEAD before deciding:
+`@review` records the commit it reviewed as `reviewed_head` in the artifact. Compare it with the current HEAD before deciding:
 
 ```bash
 HEAD_SHA=$(git rev-parse HEAD)
@@ -416,8 +416,8 @@ For certified projects (e.g. HITRUST E1), create one MR per slice in dependency 
 
 ```bash
 if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
-  # Resolve board.org path
-  BOARD_FILE="$ARTIFACT_DIR/board.org"
+  # Resolve board.md path
+  BOARD_FILE="$ARTIFACT_DIR/board.md"
   
   if [ ! -f "$BOARD_FILE" ]; then
     echo "Error: board not found at $BOARD_FILE"
@@ -432,8 +432,8 @@ if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
   # Push the epic branch so it exists on the remote for the first slice's MR base.
   git push -u origin "$EPIC_BRANCH" 2>/dev/null || true
 
-  # Parse board.org with awk — extract slice count
-  SLICE_COUNT=$(awk '/^\* [A-Z]+ Slice [0-9]+:/ { count++ } END { print count+0 }' "$BOARD_FILE")
+  # Parse board.md with awk — extract slice count
+  SLICE_COUNT=$(awk '/^## Slice [0-9]+:/ { count++ } END { print count+0 }' "$BOARD_FILE")
   
   case "$SLICE_COUNT" in
     ''|*[!0-9]*) echo "Error: could not parse slice count from board"; exit 1 ;;
@@ -446,12 +446,11 @@ if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
   
   # Iterate slices in document order. Each record is one line:
   #   SLICE_ID<TAB>SLICE_TITLE<TAB>SLICE_MODE<TAB>BLOCKED_BY
-  # The id comes from the :SLICE: property (heading number as fallback), so
-  # the loop never assumes slice numbers match document positions — a renumber
-  # or a gap in the board headings cannot silently mis-target MRs.
+  # The id and title come from the `## Slice N: <title>` heading; mode and
+  # blocked_by come from the fixed `- key: value` lines under it.
   while IFS=$'\t' read -r SLICE_ID SLICE_TITLE SLICE_MODE BLOCKED_BY; do
     [ -n "$SLICE_ID" ] || {
-      echo "Error: slice record without :SLICE:"
+      echo "Error: slice record without a slice heading"
       exit 1
     }
     
@@ -534,18 +533,17 @@ Part of ${LABEL} implementation.
       function flush() {
         if (cur) printf "%s\t%s\t%s\t%s\n", sid[cur], ttl[cur], (mode[cur] == "" ? "afk" : mode[cur]), bb[cur]
       }
-      /^\* [A-Z]+ Slice [0-9]+:/ {
+      /^## Slice [0-9]+:/ {
         flush()
         cur++
-        sid[cur] = $4; sub(/:$/, "", sid[cur])
-        ttl[cur] = $0; sub(/^\* [A-Z]+ Slice [0-9]+: */, "", ttl[cur])
+        sid[cur] = $0; sub(/^## Slice /, "", sid[cur]); sub(/:.*/, "", sid[cur])
+        ttl[cur] = $0; sub(/^## Slice [0-9]+: */, "", ttl[cur])
         mode[cur] = ""; bb[cur] = ""
         next
       }
-      /^\* / { flush(); cur = 0; next }
-      cur && /^:SLICE:/ { if ($2 != "") sid[cur] = $2; next }
-      cur && /^:MODE:/ { mode[cur] = $2; next }
-      cur && /^:BLOCKED_BY:/ { $1 = ""; bb[cur] = $0; sub(/^[ \t]+/, "", bb[cur]); next }
+      /^## / { flush(); cur = 0; next }
+      cur && /^- mode:/ { mode[cur] = $0; sub(/^- mode:[ \t]*/, "", mode[cur]); next }
+      cur && /^- blocked_by:/ { bb[cur] = $0; sub(/^- blocked_by:[ \t]*/, "", bb[cur]); next }
       END { flush() }
     ' "$BOARD_FILE")
   
@@ -571,8 +569,8 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
   # section only when the change actually breaks something — omit it otherwise.
   # For company work, open with `Ticket: <KEY>` so the MR links the Jira ticket.
   # Include **Review risk** only for company work (the work folder carries
-  # #+TICKET: or the branch holds a Jira key) with RISK=escalate: RISK_REASON from
-  # Step 2 and the "Not covered" list from review.org.
+  # a frontmatter ticket: or the branch holds a Jira key) with risk: escalate,
+  # risk_reason from Step 2 and the "Not covered" list from review.md.
 
   # GitHub (gh — note --body/--base):
   if [ "$FORGE" = "github" ]; then
@@ -592,7 +590,7 @@ if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
 <how this was verified>
 
 ## Review risk
-<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
+<company work with risk: escalate only: risk_reason and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>
@@ -620,7 +618,7 @@ EOF
 <how this was verified>
 
 ## Review risk
-<company work with RISK=escalate only: RISK_REASON and the Not covered list; omit otherwise>
+<company work with risk: escalate only: risk_reason and the Not covered list; omit otherwise>
 
 ## Breaking changes
 <only if applicable; omit this section otherwise>

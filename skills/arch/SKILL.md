@@ -4,8 +4,8 @@ description: >
   Generates a type-aware implementation plan with Kanban/DAG vertical slices and
   presents it for approval before writing artifacts. Sources the plan from a Jira
   ticket (@arch PROJ-123) or from a local @spec decision log (@arch <slug>,
-  or @arch with no argument to pick from a list). Produces both plan.org and
-  board.org in the work folder.
+  or @arch with no argument to pick from a list). Produces both plan.md and
+  board.md in the work folder.
   Entry point: @arch PROJ-123 | @arch <slug>
 ---
 
@@ -40,7 +40,7 @@ artifacts for detail.
 - Never invent metric values, thresholds, or acceptance criteria — if the ticket doesn't specify them, mark them as `TBD` and flag this to the user before proceeding.
 - `acli jira workitem comment create` accepts `--body-file` for ADF JSON. Always convert markdown plans to ADF before posting (Step 5 handles this).
 - Never settle a design decision the ticket or decision log leaves open BECAUSE a plan built on an invented decision is worse than no plan. Name the open decision and suggest `@spec <slug>` to resolve it first.
-- Always number acceptance criteria `AC1..n` and give every slice the `:ACS:` it delivers BECAUSE `@build` re-reads them before each test and review, and `org-check` fails a board slice without `:ACS:` when `plan.org` numbers its criteria.
+- Always number acceptance criteria `AC1..n` and give every slice the `- acs:` list it delivers BECAUSE `@build` re-reads them before each test and review, and `board-check` fails a board slice without `- acs:` when `plan.md` numbers its criteria.
 
 ---
 
@@ -50,10 +50,10 @@ artifacts for detail.
 
 | Invocation | Source | Folder | Jira access |
 |---|---|---|---|
-| `@arch <slug>` | `<slug>/decisions.org` | `<slug>` | none |
-| `@arch PROJ-123` | the Jira ticket, plus any log with `#+TICKET: PROJ-123` | that log's folder, else `proj-123-<summary>` | fetch + post |
+| `@arch <slug>` | `<slug>/decisions.md` | `<slug>` | none |
+| `@arch PROJ-123` | the Jira ticket, plus any log with `ticket: PROJ-123` in its frontmatter | that log's folder, else `proj-123-<summary>` | fetch + post |
 | `@arch EPIC-12` (an Epic) | the epic and its children — [Epic Mode](#epic-mode-company) | `epic-12-<summary>` | fetch; create tickets after approval |
-| `@arch` | pick from folders with `decisions.org` and no `plan.org` | the picked one | none |
+| `@arch` | pick from folders with `decisions.md` and no `plan.md` | the picked one | none |
 
 `~/.agents/bin/artifact-dir <slug>` resolves a folder: it prints
 `ARTIFACT_DIR=<path>`, moves an archived folder back (`REOPENED: <slug>`), and
@@ -70,35 +70,36 @@ DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
 On `rc != 0`, show the output and ask for the right slug. Otherwise read the log:
 
 ```bash
-cat "$DIR/decisions.org"
+cat "$DIR/decisions.md"
 ```
 
-Build the plan from its Resolved Decisions and take `TICKET` from its keyword
-(empty when absent). Do not fetch or post to Jira.
+Build the plan from its Resolved Decisions and read `TICKET` and `PARENT` from
+its frontmatter (empty when absent). Do not fetch or post to Jira.
 
 ```bash
-TICKET=$(grep -m1 '^#+TICKET:' "$DIR/decisions.org" | cut -d' ' -f2)
+TICKET=$(~/.agents/bin/fm get "$DIR/decisions.md" ticket 2>/dev/null || true)
+PARENT=$(~/.agents/bin/fm get "$DIR/decisions.md" parent 2>/dev/null || true)
 ```
 
 ### 1b. Jira key
 
-Find the work folders that name this ticket — by keyword in any of their `.org`
-files, never by folder name, the same scope `artifact-dir` uses — active work first,
-then archived:
+Find the work folders that name this ticket — by the `ticket:` field in any of
+their Markdown frontmatter, never by folder name, the same scope `artifact-dir`
+uses — active work first, then archived:
 
 ```bash
 KEY=PROJ-123
 TICKET=$KEY
 for root in .agents/artifacts .agents/archive; do
-  M=$(grep -lx "#+TICKET: $KEY" "$root"/*/*.org 2>/dev/null |
+  M=$(grep -lE "^ticket:[[:space:]]*\"?$KEY\"?[[:space:]]*$" "$root"/*/*.md 2>/dev/null |
       xargs -r -n1 dirname | xargs -r -n1 basename | sort -u)
   [ -n "$M" ] && { echo "$M"; break; }
 done
 ```
 
 - **One folder** — pass it to `artifact-dir` as in 1a (this reopens an archived
-  one) and read its `decisions.org`, if any, to incorporate the resolved decisions.
-  If it already has a `plan.org`, ask before replacing it.
+  one) and read its `decisions.md`, if any, to incorporate the resolved decisions.
+  If it already has a `plan.md`, ask before replacing it.
 - **Several folders** — list them and ask which one this plan belongs to.
 - **None** — name the folder after the ticket once its summary is known (below),
   and never write into a folder that already exists under that name:
@@ -141,20 +142,21 @@ team already reviewed the epic and the user approved the ticket drafts:
 - When the ticket is ambiguous, leaves a design decision open (suggest `@spec`), has
   unnumbered or `TBD` criteria, or contradicts the code you read in Step 4, stop and ask
   instead of guessing.
-- Post the plan summary as a Jira comment (8b) and write `board.org` (8d) with
-  `#+TICKET: <KEY>` in its header — the company marker `@build`, `@review` and `@ship`
-  read — and the ticket's criteria copied under a `* Acceptance Criteria` heading as
-  `- AC1: …` lines, so `@build` and the reviewer read them locally. Write no `plan.org`
-  (skip 8c): Jira holds the ticket and the plan comment, and a local copy would drift.
+- Post the plan summary as a Jira comment (8b) and write `board.md` (8d) with
+  `ticket: <KEY>` and `parent:` in its frontmatter — the company marker `@build`,
+  `@review` and `@ship` read — and the ticket's criteria copied under a
+  `## Acceptance Criteria` heading as `- AC1: …` lines, so `@build` and the reviewer
+  read them locally. Write no `plan.md` (skip 8c): Jira holds the ticket and the plan
+  comment, and a local copy would drift.
 
 ### 1c. No argument
 
-List the folders with a `decisions.org` and no `plan.org` yet — those are the
+List the folders with a `decisions.md` and no `plan.md` yet — those are the
 unplanned specs:
 
 ```bash
 for d in .agents/artifacts/*/; do
-  [ -f "$d/decisions.org" ] && [ ! -f "$d/plan.org" ] && basename "$d"
+  [ -f "$d/decisions.md" ] && [ ! -f "$d/plan.md" ] && basename "$d"
 done
 ```
 
@@ -512,7 +514,7 @@ slices:
 Lead with what the user must judge: the acceptance criteria, the out-of-scope list,
 and the traceability from Steps 5 and 6 as one table mapping each criterion to the slice that
 delivers it and the test that proves it. Append the same table to the plan as
-`## Traceability (AC → slice → test)`, so it lands in `plan.org`:
+`## Traceability (AC → slice → test)`, so it lands in `plan.md`:
 
 ```markdown
 | AC | Slice | Test |
@@ -550,8 +552,8 @@ goes straight to Step 8 unless something made you stop and ask.
 
 The prompt names what approval does in the current mode:
 
-- **Jira key:** *"Does this plan look right? Say 'approved' to post it as a Jira comment and write `plan.org` and `board.org`, or tell me what to adjust."*
-- **Slug:** *"Does this plan look right? Say 'approved' to write `plan.org` and `board.org`, or tell me what to adjust."*
+- **Jira key:** *"Does this plan look right? Say 'approved' to post it as a Jira comment and write `plan.md` and `board.md`, or tell me what to adjust."*
+- **Slug:** *"Does this plan look right? Say 'approved' to write `plan.md` and `board.md`, or tell me what to adjust."*
 
 Do not write anything yet.
 
@@ -565,7 +567,7 @@ company ticket (1b) writes its artifacts without waiting — it reached this ste
 because nothing made you stop and ask.
 
 Save the approved plan Markdown once. The same file feeds the Jira comment (8b)
-and `plan.org` (8c), so the two never drift:
+and `plan.md` (8c), so the two never drift:
 
 ```bash
 PLAN_MD=$(mktemp --suffix=.md)
@@ -622,80 +624,39 @@ rm -f "$PLAN_JSON"
 
 Confirm the comment was posted and show the ticket URL or key.
 
-### 8c. Write `plan.org`
+### 8c. Write `plan.md`
 
-Convert the same Markdown. `TICKET` comes from Step 1 (empty in slug mode without
-a ticket, and then omitted); add `JIRA_COMMENT="<url>"` when 8b returned one:
-
-```bash
-~/.agents/bin/md2org "$PLAN_MD" "$DIR/plan.org" TITLE="Plan: <title>" TICKET="$TICKET" &&
-  rm -f "$PLAN_MD"
-```
-
-`md2org` must exit 0 before you continue. On a non-zero exit it prints `file:line`
-per Markdown leftover and keeps both files: fix the lines in `$PLAN_MD` and run it
-again.
-
-### 8d. Write `board.org`
-
-`board.org` is the one artifact written as Org directly, from this template. It
-holds every slice's definition and, through its TODO keywords, its state —
-`@build` advances it with `sed`, so keep the shapes exact:
-
-- One `* TODO Slice <N>: <title>` heading per slice, all starting as `TODO`.
-- The property drawer comes right after the heading. `:SLICE:` (never `:ID:`,
-  which org-id owns), `:MODE:` `afk` or `hitl`, `:BLOCKS:` and `:BLOCKED_BY:` as
-  space-separated slice numbers (empty when none), `:ACS:` as the space-separated
-  criteria the slice delivers (e.g. `AC1 AC3`), and `:COMMIT:` always present and
-  empty.
-- Then the description (justify every `afk` there) and a `** Module interfaces`
-  list. Write Org markup: `=path=` and `~code~`, `*bold*`, never backticks or `**`.
-
-```org
-#+TITLE: Board: <title>
-#+CREATED: <ISO 8601 timestamp, UTC>
-#+TODO: TODO DOING | DONE SKIPPED
-
-* TODO Slice 1: <slice title>
-:PROPERTIES:
-:SLICE: 1
-:MODE: afk
-:BLOCKS: 2 3
-:BLOCKED_BY:
-:ACS: AC1
-:COMMIT:
-:END:
-<what this slice delivers; for afk, why it is safe to run unattended>
-
-** Module interfaces
-- =<path>= — <public interface>. Tests: <test boundaries>
-
-* TODO Slice 2: <slice title>
-:PROPERTIES:
-:SLICE: 2
-:MODE: afk
-:BLOCKS:
-:BLOCKED_BY: 1
-:ACS: AC2 AC3
-:COMMIT:
-:END:
-<description>
-
-** Module interfaces
-- =<path>= — <public interface>. Tests: <test boundaries>
-```
-
-Then check it, and fix any reported line before finishing:
+Write the same approved Markdown plan at `$DIR/plan.md` with its metadata in
+frontmatter. `TICKET` and `PARENT` come from Step 1 (empty when the slug mode has
+neither); add `JIRA_COMMENT="<url>"` when 8b returned one:
 
 ```bash
-~/.agents/bin/org-check "$DIR/board.org"
+cp "$PLAN_MD" "$DIR/plan.md"
+~/.agents/bin/fm set "$DIR/plan.md" title "Plan: <title>"
+~/.agents/bin/fm set "$DIR/plan.md" ticket "${TICKET:-}"
+~/.agents/bin/fm set "$DIR/plan.md" parent "${PARENT:-}"
+[ -n "${JIRA_COMMENT:-}" ] && ~/.agents/bin/fm set "$DIR/plan.md" jira_comment "$JIRA_COMMENT"
+rm -f "$PLAN_MD"
 ```
 
-#### `board.md` shape
+Check the frontmatter with `~/.agents/bin/fm keys "$DIR/plan.md"`; it must list
+`title` (plus `ticket`, `parent` and `jira_comment` when set). No conversion step.
 
-The board moves to Markdown with frontmatter (`ticket:`, `parent:`). Its slices
-keep a fixed, line-oriented shape — `@build` updates `- status:` and `- commit:`
-with line edits, and `~/.agents/bin/board-check` validates it:
+### 8d. Write `board.md`
+
+`board.md` holds every slice's definition and its state. `@build` advances it with
+line-oriented `sed` on the fixed `- key: value` list and validates it with
+`board-check`, so keep the shapes exact:
+
+- One `## Slice <N>: <title>` heading per slice, numbered from 1 with no gaps, all
+  starting as `- status: TODO`.
+- Immediately below the heading, one `- key: value` line for each required field:
+  `status` (`TODO`, `DOING`, `DONE` or `SKIPPED`), `mode` (`afk` or `hitl`),
+  `blocks` and `blocked_by` as space-separated slice numbers (empty when none),
+  `acs` as the space-separated criteria the slice delivers (e.g. `AC1 AC3`), and
+  `commit` always present and empty.
+- Then the description (justify every `afk` there) and a `### Module interfaces`
+  list. Write Markdown inline code (`path`) for paths and identifiers.
 
 ```markdown
 # Board: <title>
@@ -724,7 +685,19 @@ with line edits, and `~/.agents/bin/board-check` validates it:
 <description>
 ```
 
-`@build` reads `plan.org` and `board.org` from this folder to pick and resume
+Then set its frontmatter fields with `~/.agents/bin/fm set` (`title`, `created`;
+`ticket` and `parent` when known — company work carries `ticket: <KEY>`), check it,
+and fix any reported line before finishing:
+
+```bash
+~/.agents/bin/fm set "$DIR/board.md" title "Board: <title>"
+~/.agents/bin/fm set "$DIR/board.md" created "<ISO 8601 timestamp, UTC>"
+~/.agents/bin/fm set "$DIR/board.md" ticket "${TICKET:-}"
+~/.agents/bin/fm set "$DIR/board.md" parent "${PARENT:-}"
+~/.agents/bin/board-check "$DIR/board.md"
+```
+
+`@build` reads `plan.md` and `board.md` from this folder to pick and resume
 slices. Run `/clear` before `@build` to start implementation in a fresh context
 window.
 

@@ -14,8 +14,8 @@ reasoning behind the change, not just the mechanical diff.>
 <How this was verified — commands run, tests added, manual checks performed>
 
 ## Review risk
-<Company work only, when review.org has `#+RISK: escalate`: the `#+RISK_REASON:`
-line and the review's Not covered list, so the team reviewer starts from what the
+<Company work only, when review.md has frontmatter `risk: escalate`: the `risk_reason`
+field and the review's Not covered list, so the team reviewer starts from what the
 automated review could not clear. Omit entirely otherwise.>
 
 ## Breaking changes

@@ -44,31 +44,34 @@ def _create_test_repo() -> Path:
     return tmpdir
 
 
-def _create_board_org(tmpdir: Path, slices: list[dict]):
-    """Create a board.org artifact in Org format."""
-    # Use the slug-based artifact directory structure
+def _create_board_md(tmpdir: Path, slices: list[dict]):
+    """Create a board.md artifact in Markdown with frontmatter."""
     artifacts_dir = tmpdir / ".agents" / "artifacts" / "test-slug"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     lines = [
-        "#+TITLE: Board: Test",
-        "#+CREATED: 2026-01-01T00:00:00Z",
-        "#+TODO: TODO DOING | DONE SKIPPED",
+        "---",
+        "title: Board: Test",
+        "---",
+        "",
+        "# Board: Test",
         "",
     ]
 
     for i, slice_data in enumerate(slices, 1):
         status = "DONE" if slice_data.get("status") == "complete" else "TODO"
-        lines.append(f"* {status} Slice {i}: {slice_data['title']}")
-        lines.append(":PROPERTIES:")
-        lines.append(f":SLICE: {slice_data['id']}")
-        lines.append(":MODE: afk")
         blocked_by = slice_data.get("blocked_by", [])
-        lines.append(f":BLOCKED_BY: {' '.join(map(str, blocked_by))}")
-        lines.append(":END:")
+        bb = " ".join(map(str, blocked_by))
+        lines.append(f"## Slice {i}: {slice_data['title']}")
+        lines.append(f"- status: {status}")
+        lines.append("- mode: afk")
+        lines.append("- blocks:")
+        lines.append(f"- blocked_by:{' ' + bb if bb else ''}")
+        lines.append("- acs: AC1")
+        lines.append("- commit:")
         lines.append("")
 
-    (artifacts_dir / "board.org").write_text("\n".join(lines))
+    (artifacts_dir / "board.md").write_text("\n".join(lines))
 
 
 def _create_project_yaml(tmpdir: Path, certified: bool):
@@ -122,7 +125,7 @@ def test_certified_project_creates_per_slice_mrs():
     rc, commit2 = _run_git(["rev-parse", "--short", "HEAD"], tmpdir)
 
     # Create artifacts
-    _create_board_org(
+    _create_board_md(
         tmpdir,
         [
             {"id": 1, "title": "First", "blocked_by": [], "status": "complete"},
@@ -137,6 +140,7 @@ def test_certified_project_creates_per_slice_mrs():
 
     # The snippet should contain logic to detect certified projects
     assert "certified" in snippet.lower() or "project.yaml" in snippet
+    assert "board.md" in snippet
 
 
 def test_certified_mr_loop_pushes_epic_branch():

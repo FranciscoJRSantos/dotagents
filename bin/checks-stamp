@@ -2,15 +2,15 @@
 # checks-stamp — record and compare the tree that last passed the full check suite.
 #
 # Usage: checks-stamp tree
-#        checks-stamp write <file.org> <tree>
-#        checks-stamp check <file.org>...
+#        checks-stamp write <file.md> <tree>
+#        checks-stamp check <file.md>...
 #
 # tree   prints HEAD^{tree} when the working tree is clean, else exits 1. Capture it
 #        BEFORE running the suite: it names the code the suite is about to test.
-# write  sets #+CHECKS_PASSED_TREE: <tree> in the file's keyword header (replacing
-#        an earlier stamp), only when the working tree is still clean and HEAD^{tree}
-#        still equals <tree>; otherwise exits 1, because the code changed after the
-#        suite ran.
+# write  sets the frontmatter field `checks_passed_tree:` in the Markdown file
+#        (replacing an earlier stamp, creating frontmatter when absent), only when
+#        the working tree is still clean and HEAD^{tree} still equals <tree>;
+#        otherwise exits 1, because the code changed after the suite ran.
 # check  prints MATCH (exit 0) when any file's stamp equals HEAD^{tree} and the
 #        working tree is clean, else STALE (exit 1). A missing file counts as no stamp.
 #
@@ -18,7 +18,7 @@
 # that leaves the final content unchanged. Exits 2 on usage errors or outside a repo.
 set -euo pipefail
 
-usage() { echo "usage: checks-stamp tree | write <file.org> <tree> | check <file.org>..." >&2; exit 2; }
+usage() { echo "usage: checks-stamp tree | write <file.md> <tree> | check <file.md>..." >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 cmd="$1"; shift
@@ -30,6 +30,7 @@ case "$cmd" in
 esac
 
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "checks-stamp: not in a git repository" >&2; exit 2; }
+fm="$(cd "$(dirname "$0")" && pwd)/fm"
 head_tree=$(git rev-parse 'HEAD^{tree}')
 dirty=$(git status --porcelain)
 
@@ -54,13 +55,7 @@ if [ "$cmd" = write ]; then
     echo "checks-stamp: HEAD^{tree} is $head_tree, not the tested $tree; run the suite again" >&2
     exit 1
   fi
-  # Drop any earlier stamp, then insert after the leading #+ keyword lines.
-  awk -v stamp="#+CHECKS_PASSED_TREE: $tree" '
-    /^#\+CHECKS_PASSED_TREE:/ { next }
-    !done && !/^#\+/ { print stamp; done = 1 }
-    { print }
-    END { if (!done) print stamp }
-  ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  "$fm" set "$f" checks_passed_tree "$tree" >/dev/null
   echo "$tree"
   exit 0
 fi
@@ -68,7 +63,7 @@ fi
 if [ -z "$dirty" ]; then
   for f in "$@"; do
     [ -f "$f" ] || continue
-    if [ "$(sed -n 's/^#+CHECKS_PASSED_TREE:[[:space:]]*//p' "$f" | head -1)" = "$head_tree" ]; then
+    if [ "$("$fm" get "$f" checks_passed_tree 2>/dev/null || true)" = "$head_tree" ]; then
       echo MATCH
       exit 0
     fi

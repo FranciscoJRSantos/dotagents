@@ -46,15 +46,16 @@ def _create_test_repo() -> Path:
 
 
 def _create_kanban_board(tmpdir: Path, slices: list[dict]):
-    """Create a board.org artifact in Org format."""
+    """Create a board.md artifact in Markdown with frontmatter."""
     artifacts_dir = tmpdir / ".agents" / "artifacts" / "test-work"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    # Build board.org with Org TODO keywords and property drawers
     lines = [
-        "#+TITLE: Board: Test",
-        "#+CREATED: 2026-01-01T00:00:00Z",
-        "#+TODO: TODO DOING | DONE SKIPPED",
+        "---",
+        "title: Board: Test",
+        "---",
+        "",
+        "# Board: Test",
         "",
     ]
 
@@ -62,25 +63,26 @@ def _create_kanban_board(tmpdir: Path, slices: list[dict]):
         sid = s["id"]
         title = s["title"]
         blocked_by = s.get("blocked_by", [])
+        bb = " ".join(map(str, blocked_by))
         lines.extend(
             [
-                f"* TODO Slice {sid}: {title}",
-                ":PROPERTIES:",
-                f":SLICE: {sid}",
-                ":MODE: afk",
-                f":BLOCKS:",
-                f":BLOCKED_BY: {' '.join(map(str, blocked_by))}",
-                ":COMMIT:",
-                ":END:",
+                f"## Slice {sid}: {title}",
+                "- status: TODO",
+                "- mode: afk",
+                "- blocks:",
+                f"- blocked_by:{' ' + bb if bb else ''}",
+                "- acs: AC1",
+                "- commit:",
+                "",
                 f"Description for slice {sid}.",
                 "",
-                "** Module interfaces",
-                f"- =file{sid}.txt= — Interface for slice {sid}.",
+                "### Module interfaces",
+                f"- `file{sid}.txt` — Interface for slice {sid}.",
                 "",
             ]
         )
 
-    (artifacts_dir / "board.org").write_text("\n".join(lines))
+    (artifacts_dir / "board.md").write_text("\n".join(lines))
 
 
 def _create_project_yaml(tmpdir: Path, certified: bool):
@@ -283,24 +285,26 @@ def test_resume_after_clear():
     assert "epic-branch-s1-s2" not in branches
 
 
-# ── @ship certified MR loop: Org board slice metadata ──────────────────
+# ── @ship certified MR loop: Markdown board slice metadata ─────────────
 
 
-def _extract_org_slice_emitter() -> str:
-    """Extract the Org slice-record emitter awk from ship/SKILL.md's certified loop."""
+def _extract_slice_emitter() -> str:
+    """Extract the Markdown slice-record emitter awk from ship/SKILL.md's certified loop."""
     skill_file = REPO_ROOT / "skills" / "ship" / "SKILL.md"
     text = skill_file.read_text()
 
-    match = re.search(r"done < <\(awk '\n(.*?)\n    ' \"\$BOARD_FILE\"\)", text, re.DOTALL)
-    assert match, "org slice emitter not found in ship/SKILL.md"
+    match = re.search(
+        r"done < <\(awk '\n(.*?)\n    ' \"\$BOARD_FILE\"\)", text, re.DOTALL
+    )
+    assert match, "slice emitter not found in ship/SKILL.md"
     return match.group(1)
 
 
-def _run_slice_emitter(board_org: Path) -> str:
-    """Run the emitter against a board.org; return stdout (tab-separated records)."""
-    emitter = _extract_org_slice_emitter()
+def _run_slice_emitter(board_md: Path) -> str:
+    """Run the emitter against a board.md; return stdout (tab-separated records)."""
+    emitter = _extract_slice_emitter()
     result = subprocess.run(
-        ["bash", "-c", "awk '" + emitter + "' \"$1\"", "awk-prog", str(board_org)],
+        ["bash", "-c", "awk '" + emitter + '\' "$1"', "awk-prog", str(board_md)],
         capture_output=True,
         text=True,
     )
@@ -308,78 +312,63 @@ def _run_slice_emitter(board_org: Path) -> str:
     return result.stdout
 
 
-def test_slice_emitter_reads_ids_from_slice_not_position():
-    """The certified MR loop drives from :SLICE:, so renumbered boards stay correct."""
+def test_slice_emitter_reads_a_markdown_board_and_ignores_other_headings():
+    """Slice fields come from the line-oriented board.md shape, not prose."""
     tmpdir = Path(tempfile.mkdtemp())
-    board = tmpdir / "board.org"
+    board = tmpdir / "board.md"
     board.write_text(
-        "#+TITLE: Board: Test\n"
-        "#+CREATED: 2026-01-01T00:00:00Z\n"
-        "#+TODO: TODO DOING | DONE SKIPPED\n"
+        "---\n"
+        "title: Board: Test\n"
+        "---\n"
         "\n"
-        "* TODO Slice 1: Alpha\n"
-        ":PROPERTIES:\n"
-        ":SLICE: 1\n"
-        ":MODE: hitl\n"
-        ":BLOCKS:\n"
-        ":BLOCKED_BY:\n"
-        ":COMMIT:\n"
-        ":END:\n"
+        "# Board: Test\n"
+        "\n"
+        "## Slice 1: Alpha\n"
+        "- status: TODO\n"
+        "- mode: hitl\n"
+        "- blocks:\n"
+        "- blocked_by:\n"
+        "- acs: AC1\n"
+        "- commit:\n"
+        "\n"
         "alpha desc\n"
         "\n"
-        "* TODO Slice 2: Beta\n"
-        ":PROPERTIES:\n"
-        ":SLICE: 2\n"
-        ":MODE: afk\n"
-        ":BLOCKS:\n"
-        ":BLOCKED_BY: 1\n"
-        ":COMMIT:\n"
-        ":END:\n"
+        "## Slice 2: Beta\n"
+        "- status: DONE\n"
+        "- mode: afk\n"
+        "- blocks:\n"
+        "- blocked_by: 1\n"
+        "- acs: AC2\n"
+        "- commit: abc1234\n"
+        "\n"
         "beta desc\n"
         "\n"
-        "* TODO Slice 7: Gamma\n"
-        "# a numbering gap: the old positional loop found nothing here\n"
-        ":PROPERTIES:\n"
-        ":SLICE: 7\n"
-        ":MODE: afk\n"
-        ":BLOCKS:\n"
-        ":BLOCKED_BY: 2\n"
-        ":COMMIT:\n"
-        ":END:\n"
-        "gamma desc\n"
+        "## Notes\n"
         "\n"
-        "* Notes\n"
-        ":PROPERTIES:\n"
-        ":DECOY: must not leak into any record\n"
-        ":END:\n"
+        "A non-slice heading with a decoy `- blocked_by: 9` line must not leak.\n"
     )
 
     out = _run_slice_emitter(board)
     lines = out.splitlines()
-    # Ids come from :SLICE: (including the gap), titles from the headings,
-    # blocked_by from the drawers, non-slice headings close a record.
     assert lines == [
         "1\tAlpha\thitl\t",
         "2\tBeta\tafk\t1",
-        "7\tGamma\tafk\t2",
     ], lines
 
 
 def test_slice_emitter_defaults_mode_to_afk():
-    """A slice without :MODE: is treated as afk, like @arch's default."""
+    """A slice without - mode: is treated as afk, like @arch's default."""
     tmpdir = Path(tempfile.mkdtemp())
-    board = tmpdir / "board.org"
+    board = tmpdir / "board.md"
     board.write_text(
-        "#+TITLE: Board: Test\n"
-        "#+CREATED: 2026-01-01T00:00:00Z\n"
+        "# Board: Test\n"
         "\n"
-        "* DOING Slice 3: Bare slice\n"
-        ":PROPERTIES:\n"
-        ":SLICE: 3\n"
-        ":BLOCKS:\n"
-        ":BLOCKED_BY:\n"
-        ":COMMIT: abc1234\n"
-        ":END:\n"
+        "## Slice 3: Bare slice\n"
+        "- status: DOING\n"
+        "- blocks:\n"
+        "- blocked_by:\n"
+        "- acs: AC1\n"
+        "- commit: abc1234\n"
     )
 
     out = _run_slice_emitter(board)
