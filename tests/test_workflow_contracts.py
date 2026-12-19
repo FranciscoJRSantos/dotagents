@@ -6,7 +6,11 @@ come back, and a required step or field must stay present.
 
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parent.parent
+
+RETIRED_TOOLS = ("md2" + "org", "org" + "-check")
 
 
 def read(rel: str) -> str:
@@ -363,8 +367,57 @@ def test_workflow_chain_files_never_write_or_check_org():
         "agents/reviewer.md",
     ):
         text = read(rel)
-        for gone in (".org", "md2org", "org-check"):
+        for gone in (".org",):
             assert gone not in text, (rel, gone)
+
+
+# --- AC5 (D5): retired Org tools have no callers ------------------------------------
+
+SKIP_DIRS = {".git", ".agents", "stow", "__pycache__", ".pytest_cache", "node_modules"}
+
+
+def retired_tool_references(root: Path) -> list[str]:
+    hits = []
+    for path in sorted(root.rglob("*")):
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if any(tool in text for tool in RETIRED_TOOLS):
+            hits.append(str(path.relative_to(root)))
+    return hits
+
+
+def test_retired_org_tools_are_removed():
+    for tool in RETIRED_TOOLS:
+        assert not (ROOT / "bin" / tool).exists(), tool
+    assert not (ROOT / "tests" / "fixtures" / RETIRED_TOOLS[0]).exists()
+    assert "\ncheck-pandoc:" in read("Makefile")
+
+
+def test_no_skill_agent_script_or_test_references_retired_org_tools():
+    assert retired_tool_references(ROOT) == []
+
+
+@pytest.mark.parametrize("tool", RETIRED_TOOLS)
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "skills/demo/SKILL.md",
+        "agents/demo.md",
+        "scripts/demo.sh",
+        "tests/test_demo.py",
+    ],
+)
+def test_retired_org_tool_guard_flags_a_planted_reference(tmp_path, rel, tool):
+    planted = tmp_path / rel
+    planted.parent.mkdir(parents=True)
+    planted.write_text(f"Use {tool} for artifacts.\n")
+    assert retired_tool_references(tmp_path) == [rel]
 
 
 def test_workflow_chain_switches_paths_and_fields_to_markdown_frontmatter():
@@ -515,3 +568,10 @@ def test_arch_board_md_template_passes_board_check(tmp_path):
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("rel", ["global/AGENTS.md.example", "config/opencode/opencode.json"])
+def test_no_org_state_or_review_references_remain(rel):
+    text = read(rel)
+    assert "STATE.org" not in text
+    assert "review.org" not in text

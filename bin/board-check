@@ -30,7 +30,7 @@ AC_RE = re.compile(
 
 def plan_numbers_acs(board):
     folder = Path(board).parent
-    for name in ("plan.md", "plan.org"):
+    for name in ("plan.md",):
         plan = folder / name
         if plan.is_file():
             return any(AC_RE.match(line) for line in plan.read_text().splitlines())

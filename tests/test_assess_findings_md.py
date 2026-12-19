@@ -389,7 +389,7 @@ def test_assess_skill_and_agents_write_markdown_artifacts():
         "skills/assess/finding-schema.md",
     ):
         text = _read(rel)
-        for gone in (".org", "md2org", "org-check"):
+        for gone in (".org",):
             assert gone not in text, (rel, gone)
 
     assess = _read("skills/assess/SKILL.md")

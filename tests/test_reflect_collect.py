@@ -106,7 +106,7 @@ def test_reflect_skill_agent_and_runner_write_markdown_note():
     )
     for rel in files:
         text = (ROOT / rel).read_text()
-        for gone in (".org", "md2org", "org-check"):
+        for gone in (".org",):
             assert gone not in text, (rel, gone)
 
     skill = (ROOT / "skills/reflect/SKILL.md").read_text()

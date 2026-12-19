@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "bin"
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "md2org"
 
 
 def run(script, *args, cwd=None, stdin=None):
@@ -63,203 +62,6 @@ def test_slug_rejects_input_with_no_usable_characters():
     result = run("slug", "!!! ???")
     assert result.returncode != 0
     assert result.stdout == ""
-
-
-# ── org-check ──────────────────────────────────────────────────────────
-
-CLEAN_ORG = """#+TITLE: Clean
-#+CREATED: 2026-11-06T00:00:00Z
-
-* Heading
-Some *bold* text, =code= and [[https://example.com][a link]].
-
-#+begin_src bash
-# a shell comment, not a heading
-echo `date` **not bold** [x](https://example.com)
-```
-#+end_src
-
-#+BEGIN_SRC python
-# uppercase block markers are skipped too
-x = "`tick`"
-#+END_SRC
-"""
-
-
-def test_org_check_passes_a_clean_file(tmp_path):
-    f = tmp_path / "clean.org"
-    f.write_text(CLEAN_ORG)
-    result = run("org-check", f)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout == ""
-
-
-@pytest.mark.parametrize(
-    "leftover",
-    [
-        "```bash",
-        "# A markdown heading",
-        "### Deeper heading",
-        "Some **bold** text",
-        "See [docs](https://example.com)",
-        "Run `make lint` first",
-    ],
-)
-def test_org_check_flags_markdown_leftovers_outside_blocks(tmp_path, leftover):
-    f = tmp_path / "bad.org"
-    f.write_text(CLEAN_ORG + "\n" + leftover + "\n")
-    result = run("org-check", f)
-    assert result.returncode == 1
-    line_no = len(CLEAN_ORG.splitlines()) + 2
-    assert result.stdout.startswith(f"{f}:{line_no}: ")
-    assert leftover in result.stdout
-
-
-def test_org_check_ignores_markdown_quoted_in_verbatim_spans(tmp_path):
-    f = tmp_path / "quoted.org"
-    f.write_text(CLEAN_ORG + "Leftovers are =**bold**=, ~`code`~ and =](http= links.\n")
-    result = run("org-check", f)
-    assert result.returncode == 0, result.stdout
-
-
-def test_org_check_still_flags_leftovers_next_to_verbatim_spans(tmp_path):
-    f = tmp_path / "mixed.org"
-    f.write_text(CLEAN_ORG + "Run =make= and **then** =lint=.\n")
-    assert run("org-check", f).returncode == 1
-
-
-def test_org_check_does_not_treat_stray_equals_as_a_verbatim_span(tmp_path):
-    f = tmp_path / "stray.org"
-    f.write_text(CLEAN_ORG + "invoice a=3: **bold** x=8 total\n")
-    assert run("org-check", f).returncode == 1
-
-
-def test_org_check_flags_an_unclosed_block(tmp_path):
-    f = tmp_path / "unclosed.org"
-    f.write_text("* Heading\n#+begin_src sh\necho hi\nRun `x` here\n")
-    result = run("org-check", f)
-    assert result.returncode == 1
-    assert f"{f}:2: " in result.stdout
-    assert "unclosed" in result.stdout
-
-
-def test_org_check_checks_every_file_and_resets_blocks_per_file(tmp_path):
-    first = tmp_path / "first.org"
-    first.write_text("#+begin_src sh\n#+end_src\n")
-    second = tmp_path / "second.org"
-    second.write_text("Run `x` here\n")
-    result = run("org-check", first, second)
-    assert result.returncode == 1
-    assert result.stdout.startswith(f"{second}:1: ")
-
-
-def test_org_check_errors_on_a_missing_file(tmp_path):
-    result = run("org-check", tmp_path / "missing.org")
-    assert result.returncode == 2
-
-
-# ── md2org ─────────────────────────────────────────────────────────────
-
-MD = """# My title
-
-Intro with **bold**, `code` and a [link](https://example.com).
-
-## Section
-
-```bash
-# comment
-echo hi
-```
-
-| A | B |
-|---|---|
-| 1 | 2 |
-"""
-
-
-def test_md2org_converts_and_prepends_keywords(tmp_path):
-    src = tmp_path / "in.md"
-    src.write_text(MD)
-    out = tmp_path / "out.org"
-    result = run("md2org", src, out, "TICKET=PROJ-1", "STATUS=clean")
-    assert result.returncode == 0, result.stdout + result.stderr
-    lines = out.read_text().splitlines()
-    assert lines[0] == "#+TITLE: My title"
-    assert lines[1].startswith("#+CREATED: ")
-    assert lines[1] != "#+CREATED: "
-    assert lines[2:4] == ["#+TICKET: PROJ-1", "#+STATUS: clean"]
-    body = "\n".join(lines)
-    assert not re.search(r"^\s*:CUSTOM_ID:", body, re.M)
-    assert "*bold*" in body and "=code=" in body
-    assert "#+begin_src sh" in body  # pandoc maps bash to sh
-    assert "** Section" in body
-
-
-def test_md2org_explicit_title_and_created_win(tmp_path):
-    src = tmp_path / "in.md"
-    src.write_text(MD)
-    out = tmp_path / "out.org"
-    result = run("md2org", src, out, "TITLE=Given", "CREATED=2026-01-01T00:00:00Z")
-    assert result.returncode == 0, result.stderr
-    lines = out.read_text().splitlines()
-    assert lines[:2] == ["#+TITLE: Given", "#+CREATED: 2026-01-01T00:00:00Z"]
-    assert sum(1 for line in lines if line.startswith("#+TITLE:")) == 1
-
-
-def test_md2org_omits_empty_keywords(tmp_path):
-    src = tmp_path / "in.md"
-    src.write_text(MD)
-    out = tmp_path / "out.org"
-    assert run("md2org", src, out, "TICKET=").returncode == 0
-    assert "#+TICKET" not in out.read_text()
-
-
-def test_md2org_title_falls_back_to_file_name(tmp_path):
-    src = tmp_path / "notes.md"
-    src.write_text("Just a paragraph.\n")
-    out = tmp_path / "out.org"
-    assert run("md2org", src, out).returncode == 0
-    assert out.read_text().splitlines()[0] == "#+TITLE: notes"
-
-
-def test_md2org_stdin_title_falls_back_to_output_name(tmp_path):
-    out = tmp_path / "decisions.org"
-    assert run("md2org", "-", out, stdin="No heading here.\n").returncode == 0
-    assert out.read_text().splitlines()[0] == "#+TITLE: decisions"
-
-
-def test_md2org_reads_stdin(tmp_path):
-    out = tmp_path / "out.org"
-    result = run("md2org", "-", out, "TITLE=From stdin", stdin=MD)
-    assert result.returncode == 0, result.stderr
-    assert "** Section" in out.read_text()
-
-
-def test_md2org_rejects_bad_keyword_arguments(tmp_path):
-    src = tmp_path / "in.md"
-    src.write_text(MD)
-    for bad in ["ticket=x", "NOEQUALS"]:
-        result = run("md2org", src, tmp_path / "out.org", bad)
-        assert result.returncode == 2, bad
-
-
-def test_md2org_fails_when_leftovers_survive(tmp_path):
-    # Escaped backticks pass through pandoc verbatim, so a Markdown code span
-    # survives conversion and must be caught by org-check.
-    src = tmp_path / "in.md"
-    src.write_text("Intro.\n\nRun \\`leaked\\` here.\n")
-    out = tmp_path / "out.org"
-    result = run("md2org", src, out)
-    assert result.returncode == 1
-    assert "`leaked`" in result.stdout
-
-
-@pytest.mark.parametrize("fixture", sorted(FIXTURES.glob("*.md")), ids=lambda p: p.name)
-def test_md2org_converts_real_artifacts_clean(tmp_path, fixture):
-    out = tmp_path / "out.org"
-    result = run("md2org", fixture, out)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not re.search(r"^\s*:CUSTOM_ID:", out.read_text(), re.M)
 
 
 # ── artifact-dir ───────────────────────────────────────────────────────
@@ -811,95 +613,9 @@ def test_scripts_are_executable():
         "board-check",
         "fm",
         "handoff-session",
-        "md2org",
-        "org-check",
         "slug",
     ]:
         assert shutil.which(name, path=str(BIN)), name
-
-
-# ── org-check: acceptance-criteria schema ─────────────────────────────
-
-PLAN_WITH_ACS = """#+TITLE: Plan: x
-
-** Acceptance Criteria
-- [ ] AC1: first criterion
-- [ ] AC2 (D4): second criterion
-"""
-
-BOARD_SLICE = """* TODO Slice {n}: Title {n}
-:PROPERTIES:
-:SLICE: {n}
-:MODE: afk
-:BLOCKS:
-:BLOCKED_BY:
-{acs}:COMMIT:
-:END:
-Description.
-"""
-
-
-def write_board(folder, *acs_lines, keywords=""):
-    body = "#+TITLE: Board: x\n#+TODO: TODO DOING | DONE SKIPPED\n" + keywords + "\n"
-    for n, acs in enumerate(acs_lines, start=1):
-        body += BOARD_SLICE.format(n=n, acs=acs)
-    board = folder / "board.org"
-    board.write_text(body)
-    return board
-
-
-def test_org_check_fails_a_board_slice_without_acs_when_the_plan_defines_acs(tmp_path):
-    (tmp_path / "plan.org").write_text(PLAN_WITH_ACS)
-    board = write_board(tmp_path, ":ACS: AC1\n", "", ":ACS:\n")
-    result = run("org-check", board)
-    assert result.returncode == 1
-    assert "Slice 1" not in result.stdout
-    assert f"{board}:" in result.stdout
-    assert "Slice 2" in result.stdout and "Slice 3" in result.stdout
-    assert ":ACS:" in result.stdout
-
-
-def test_org_check_passes_a_board_whose_slices_all_carry_acs(tmp_path):
-    (tmp_path / "plan.org").write_text(PLAN_WITH_ACS)
-    board = write_board(
-        tmp_path,
-        ":ACS: AC1\n",
-        ":ACS: AC1 AC2\n",
-        keywords="#+SUITE_SECONDS: 12\n#+CHECKS_PASSED_TREE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
-    )
-    result = run("org-check", board)
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    "plan", [None, "#+TITLE: Plan: x\n\n** Acceptance Criteria\n- [ ] a criterion\n"]
-)
-def test_org_check_does_not_require_acs_without_numbered_plan_criteria(tmp_path, plan):
-    if plan is not None:
-        (tmp_path / "plan.org").write_text(plan)
-    board = write_board(tmp_path, "")
-    assert run("org-check", board).returncode == 0
-
-
-def test_org_check_accepts_review_keywords(tmp_path):
-    review = tmp_path / "review.org"
-    review.write_text(
-        "#+TITLE: Review\n#+REVIEWED_HEAD: abc\n#+STATUS: clean\n#+CHECKS: pass\n"
-        "#+RISK: escalate\n#+RISK_REASON: touches auth\n\n* Summary\nFine.\n"
-    )
-    assert run("org-check", review).returncode == 0
-
-
-def test_org_check_detects_criteria_numbered_in_an_ml_table(tmp_path):
-    (tmp_path / "plan.org").write_text(
-        "** Evaluation Criteria\n| AC | Metric | Threshold |\n|----+--------+-----------|\n| AC1 | AUC | 0.85 |\n"
-    )
-    assert run("org-check", write_board(tmp_path, "")).returncode == 1
-
-
-def test_org_check_ignores_criteria_mentioned_in_prose(tmp_path):
-    (tmp_path / "plan.org").write_text("- AC1 is delivered later\n")
-    assert run("org-check", write_board(tmp_path, "")).returncode == 0
 
 
 # ── fm ─────────────────────────────────────────────────────────────────
@@ -1149,3 +865,10 @@ def test_board_check_flags_a_malformed_slice_heading(tmp_path):
 def test_board_check_missing_file_exits_2(tmp_path):
     result = run("board-check", tmp_path / "absent.md")
     assert result.returncode == 2
+
+
+def test_board_check_ignores_a_legacy_plan_org(tmp_path):
+    board = write_board_md(tmp_path, [{"acs": ""}])
+    (tmp_path / "plan.org").write_text("- [ ] AC1: numbered in Org\n")
+    result = run("board-check", board)
+    assert result.returncode == 0, result.stdout + result.stderr

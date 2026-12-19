@@ -38,9 +38,9 @@ check-cmds: check-pandoc
 	@command -v stow >/dev/null 2>&1 || { echo "FAIL  stow not found — install it (dnf install stow)"; exit 1; }
 	@command -v yq >/dev/null 2>&1 && yq --version 2>&1 | grep -q mikefarah || { echo "FAIL  mikefarah yq not found — install it (mise use yq)"; exit 1; }
 
-## bin/md2org needs pandoc; fail before linting without it.
+## bin/work migrate shells out to pandoc; fail before linting without it.
 check-pandoc:
-	@command -v pandoc >/dev/null 2>&1 || { echo "FAIL  pandoc not found — install it (dnf install pandoc); bin/md2org needs it"; exit 1; }
+	@command -v pandoc >/dev/null 2>&1 || { echo "FAIL  pandoc not found — install it (dnf install pandoc); migration needs it"; exit 1; }
 
 ## List all skills
 list-skills:

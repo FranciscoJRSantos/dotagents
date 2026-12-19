@@ -132,7 +132,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_reporting_skill_reads_and_writes_markdown_without_org():
     skill = (ROOT / "skills" / "reporting" / "SKILL.md").read_text()
 
-    for gone in (".org", "md2org", "org-check"):
+    for gone in (".org",):
         assert gone not in skill, gone
     for needle in (
         "findings.md",
