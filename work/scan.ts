@@ -261,13 +261,13 @@ export function scanFolder(folder: string, now: number | Date = Date.now()): Ite
   return item
 }
 
-function expandHome(path: string): string {
+export function expandHome(path: string): string {
   if (path === "~") return homedir()
   if (path.startsWith("~/")) return join(homedir(), path.slice(2))
   return path
 }
 
-function findRepos(root: string): string[] {
+export function findRepos(root: string): string[] {
   const out: string[] = []
   const walk = (dir: string) => {
     let entries
@@ -307,7 +307,7 @@ function isWorktreeAgents(repo: string): boolean {
   return false
 }
 
-function isRealDir(path: string): boolean {
+export function isRealDir(path: string): boolean {
   try {
     const st = lstatSync(path)
     return st.isDirectory() && !st.isSymbolicLink()
