@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="work-token" content="__WORK_TOKEN__">
+<title>Work index</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.4; }
+header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline;
+  padding: .75rem 1rem; background: Canvas; border-bottom: 1px solid GrayText; z-index: 1; }
+header h1 { margin: 0; font-size: 1.1rem; }
+#status { margin-left: auto; font-size: .85rem; color: GrayText; }
+#status.error { color: #c00; }
+main { padding: 1rem; max-width: 1100px; margin: 0 auto; }
+h2 { font-size: 1.05rem; margin: 1.2rem 0 .5rem; text-transform: capitalize; }
+h3 { font-size: .95rem; margin: 1rem 0 .4rem; color: GrayText; }
+h4 { font-size: .9rem; margin: .7rem 0 .3rem; }
+h5 { font-size: .95rem; margin: 0 0 .25rem; }
+.cleanup { border: 1px solid GrayText; border-radius: 6px; padding: .6rem 1rem; margin-bottom: 1.2rem; }
+.cleanup h2 { margin-top: .3rem; }
+.item { border: 1px solid GrayText; border-radius: 6px; padding: .5rem .75rem; margin: .5rem 0; }
+.meta { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .8rem; color: GrayText; }
+.state { font-weight: 600; }
+.files { font-size: .78rem; margin: .3rem 0; padding-left: 1.2rem; }
+.actions { display: flex; gap: .4rem; margin-top: .4rem; }
+button { cursor: pointer; }
+.empty { color: GrayText; font-style: italic; }
+[hidden] { display: none !important; }
+#content.only-unproposed .item:not([data-proposal="unproposed"]) { display: none; }
+#content.only-unproposed .group-repo:not(:has(.item[data-proposal="unproposed"])) { display: none; }
+#content.only-unproposed .group-parent:not(:has(.item[data-proposal="unproposed"])) { display: none; }
+#content.only-unproposed .group-plane:not(:has(.item[data-proposal="unproposed"])) { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Work index</h1>
+  <label><input type="checkbox" id="filter-unproposed"> Unproposed only</label>
+  <span id="status" role="status">connecting</span>
+</header>
+<main id="content">
+<!--WORK_CONTENT-->
+</main>
+<script nonce="__WORK_NONCE__">
+(function () {
+  const tokenMeta = document.querySelector('meta[name="work-token"]')
+  const token = tokenMeta ? tokenMeta.content : ""
+  const content = document.getElementById("content")
+  const filter = document.getElementById("filter-unproposed")
+  const statusEl = document.getElementById("status")
+
+  function setStatus(text, isError) {
+    statusEl.textContent = text
+    statusEl.classList.toggle("error", Boolean(isError))
+  }
+
+  function applyFilter() {
+    content.classList.toggle("only-unproposed", filter.checked)
+  }
+
+  function setHtml(html) {
+    if (typeof html === "string") content.innerHTML = html
+    applyFilter()
+  }
+
+  filter.addEventListener("change", applyFilter)
+
+  async function post(path, body) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Work-Token": token },
+      body: JSON.stringify(body),
+    })
+    const data = await res.json().catch(function () { return {} })
+    if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status))
+    return data
+  }
+
+  content.addEventListener("click", async function (ev) {
+    const btn = ev.target.closest("button[data-action]")
+    if (!btn) return
+    const id = btn.dataset.id
+    const action = btn.dataset.action
+    try {
+      if (action === "reopen") {
+        const data = await post("/api/reopen", { id: id })
+        setHtml(data.html)
+        setStatus("live", false)
+      } else if (action === "close") {
+        const outcome = btn.dataset.outcome
+        let reason = ""
+        if (outcome !== "shipped") {
+          const answer = window.prompt("Reason for " + outcome + " (optional, one line)")
+          if (answer === null) return
+          reason = answer.trim()
+        }
+        const data = await post("/api/close", { id: id, outcome: outcome, reason: reason })
+        setHtml(data.html)
+        setStatus("live", false)
+      }
+    } catch (err) {
+      setStatus("Error: " + (err && err.message ? err.message : String(err)), true)
+    }
+  })
+
+  if (typeof EventSource === "function") {
+    const es = new EventSource("/events")
+    es.addEventListener("items", function (ev) {
+      try {
+        const payload = JSON.parse(ev.data)
+        if (payload && typeof payload.html === "string") {
+          setHtml(payload.html)
+          setStatus("live", false)
+        }
+      } catch (err) {
+        // ignore malformed event
+      }
+    })
+    es.onopen = function () { setStatus("live", false) }
+    es.onerror = function () { setStatus("reconnecting", true) }
+  } else {
+    setStatus("no EventSource", true)
+  }
+})()
+</script>
+</body>
+</html>

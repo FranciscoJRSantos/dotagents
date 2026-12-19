@@ -5,6 +5,7 @@ import type { Outcome } from "./lifecycle.ts"
 import { loadRoots, rootsPath } from "./roots.ts"
 import { scanRoots } from "./scan.ts"
 import type { Item, RootsConfig } from "./scan.ts"
+import { DEFAULT_PORT, serve } from "./server.ts"
 
 export { loadRoots, rootsPath } from "./roots.ts"
 
@@ -21,6 +22,7 @@ export function renderItem(item: Item): string {
 
 const USAGE = [
   "usage: work scan [--json]",
+  "       work serve [--port N]",
   '       work close <repo>/<slug> <shipped|dropped|parked> [--reason "..."]',
   "       work reopen <repo>/<slug>",
   '       work idea "<title>" [--repo <path|name>] [--parent <key>]',
@@ -66,7 +68,7 @@ function parseOptions(
   return { positionals, flags }
 }
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv
   try {
     if (cmd === "scan") {
@@ -88,6 +90,40 @@ function main(argv: string[]): number {
       } else {
         process.stdout.write(items.map(renderItem).join("\n") + "\n")
       }
+      return 0
+    }
+
+    if (cmd === "serve") {
+      const { positionals, flags } = parseOptions(rest, ["--port"])
+      if (positionals.length !== 0) {
+        console.error(USAGE)
+        return 2
+      }
+      let port = DEFAULT_PORT
+      if (flags.port !== undefined) {
+        if (!/^\d+$/.test(flags.port) || Number(flags.port) > 65535) {
+          console.error(`work: invalid port: ${flags.port}`)
+          return 2
+        }
+        port = Number(flags.port)
+      }
+      const roots = readRoots()
+      if (!roots.ok) {
+        console.error(roots.message)
+        return 2
+      }
+      const handle = await serve({ port, roots: roots.cfg })
+      process.stdout.write(
+        `work: serving on ${handle.url} (127.0.0.1 only, Ctrl-C to stop)\n`,
+      )
+      const stop = () => {
+        handle.close().then(
+          () => process.exit(0),
+          () => process.exit(0),
+        )
+      }
+      process.once("SIGINT", stop)
+      process.once("SIGTERM", stop)
       return 0
     }
 
@@ -162,5 +198,12 @@ function sameFile(a: string, b: string): boolean {
 }
 
 if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))) {
-  process.exitCode = main(process.argv.slice(2))
+  main(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code
+    })
+    .catch((err) => {
+      console.error(`work: ${errorMessage(err)}`)
+      process.exitCode = 2
+    })
 }

@@ -2,12 +2,15 @@
 # work — the work index CLI.
 #
 # Usage: work scan [--json]
+#        work serve [--port N]
 #        work close <repo>/<slug> <shipped|dropped|parked> [--reason "..."]
 #        work reopen <repo>/<slug>
 #        work idea "<title>" [--repo <path|name>] [--parent <key>]
 #
 # Reads ~/.config/work-index/roots.json (plane -> root paths) and lists every
 # work folder under those roots with its derived state and flags.
+#
+# serve listens on 127.0.0.1 only and serves the live work-index page.
 #
 # idea --repo takes a path or a repo basename under the configured roots; without
 # it the git repo containing the current directory is used.
