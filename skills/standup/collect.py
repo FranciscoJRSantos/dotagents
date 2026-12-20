@@ -163,7 +163,6 @@ def main():
         candidates = [
             os.path.join(here, "..", "log-hours", "sessions.py"),
             os.path.expanduser("~/.config/opencode/skills/log-hours/sessions.py"),
-            os.path.expanduser("~/.claude/skills/log-hours/sessions.py"),
         ]
         script = next((c for c in candidates if os.path.exists(c)), None)
         if not script:
@@ -178,7 +177,7 @@ def main():
             )
             print(drop_scratch_sessions(out.stdout.strip()) or out.stderr.strip())
 
-    section("Agent sessions (OpenCode, Claude Code) yesterday", sessions)
+    section("Agent sessions (OpenCode) yesterday", sessions)
 
     section(
         "Jira: my open work",

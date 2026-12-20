@@ -38,6 +38,11 @@ def label(path):
     return re.sub(r"^(?:(?:Documents|Projects)-)+", "", flat, flags=re.IGNORECASE)
 
 
+def is_personal(project):
+    """Personal work never goes to Toggl: the old personal-projects paths and the dotme coordinator."""
+    return "personal" in project or project == "dotme" or project.startswith("dotme-")
+
+
 def project_of(path):
     """Project label for one Claude Code or Pi session file."""
     return label(os.path.basename(os.path.dirname(path)))
@@ -123,7 +128,7 @@ def main(day):
     keys = collections.defaultdict(collections.Counter)
 
     def absorb(project, stamp, is_prompt, text):
-        if "personal" in project:
+        if is_personal(project):
             return
         windows[project].append(stamp[11:16])
         density[project][f"{stamp[11:13]}:{int(stamp[14:16]) // 15 * 15:02d}"] += 1
