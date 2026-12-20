@@ -14,7 +14,7 @@ else
 STOW_FLAGS :=
 endif
 
-.PHONY: check check-cmds check-pandoc link stow-gen lint-links test-plugins test-work lint lint-skills lint-agents lint-docs test list-skills list-agents
+.PHONY: check check-cmds link stow-gen lint-links test-plugins test-work lint lint-skills lint-agents lint-docs test list-skills list-agents
 
 ## Link everything into OpenCode and ~/.agents with stow. Edits to skills,
 ## agents, plugins, bin/ and global/AGENTS.md take effect in place; there is no deploy step.
@@ -34,13 +34,9 @@ lint-links: stow-gen
 	@scripts/lint-stow-links.sh
 
 ## Fail before anything is written when a required tool is missing.
-check-cmds: check-pandoc
+check-cmds:
 	@command -v stow >/dev/null 2>&1 || { echo "FAIL  stow not found — install it (dnf install stow)"; exit 1; }
 	@command -v yq >/dev/null 2>&1 && yq --version 2>&1 | grep -q mikefarah || { echo "FAIL  mikefarah yq not found — install it (mise use yq)"; exit 1; }
-
-## bin/work migrate shells out to pandoc; fail before linting without it.
-check-pandoc:
-	@command -v pandoc >/dev/null 2>&1 || { echo "FAIL  pandoc not found — install it (dnf install pandoc); migration needs it"; exit 1; }
 
 ## List all skills
 list-skills:
@@ -63,7 +59,7 @@ test-work:
 	@cd work && node --test 'test/*.test.ts'
 
 ## Validate skills, agents, docs and stow links, then run the tests
-lint: check-pandoc lint-skills lint-agents lint-docs lint-links test
+lint: lint-skills lint-agents lint-docs lint-links test
 
 ## Full check suite: lint plus tests — what bin/suite-cmd prints in this repo and
 ## what checks-stamp stamps.

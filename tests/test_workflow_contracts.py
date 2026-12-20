@@ -396,7 +396,7 @@ def test_retired_org_tools_are_removed():
     for tool in RETIRED_TOOLS:
         assert not (ROOT / "bin" / tool).exists(), tool
     assert not (ROOT / "tests" / "fixtures" / RETIRED_TOOLS[0]).exists()
-    assert "\ncheck-pandoc:" in read("Makefile")
+    assert "check-pandoc" not in read("Makefile")
 
 
 def test_no_skill_agent_script_or_test_references_retired_org_tools():

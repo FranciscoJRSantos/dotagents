@@ -1,12 +1,10 @@
-import { realpathSync, statSync } from "node:fs"
-import { resolve } from "node:path"
+import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { cleanup } from "./cleanup.ts"
 import { close, idea, reopen } from "./lifecycle.ts"
 import type { Outcome } from "./lifecycle.ts"
-import { migrateRoots, renderMigrationReport } from "./migrate.ts"
 import { loadRoots, rootsPath } from "./roots.ts"
-import { expandHome, scanRoots } from "./scan.ts"
+import { scanRoots } from "./scan.ts"
 import type { Item, RootsConfig } from "./scan.ts"
 import { DEFAULT_PORT, serve } from "./server.ts"
 
@@ -30,7 +28,6 @@ const USAGE = [
   "       work reopen <repo>/<slug>",
   '       work idea "<title>" [--repo <path|name>] [--parent <key>]',
   "       work cleanup [--dry-run]",
-  "       work migrate [--dry-run] [--root R]",
 ].join("\n")
 
 function errorMessage(err: unknown): string {
@@ -44,32 +41,6 @@ function readRoots(): { ok: true; cfg: RootsConfig } | { ok: false; message: str
   } catch (err) {
     return { ok: false, message: `work: cannot read roots config ${path}: ${errorMessage(err)}` }
   }
-}
-
-function parseMigrateArgs(args: string[]): { dryRun: boolean; root?: string } {
-  let dryRun = false
-  let root: string | undefined
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]
-    if (arg === "--dry-run") {
-      dryRun = true
-      continue
-    }
-    if (arg === "--root") {
-      if (i + 1 >= args.length) throw new Error("missing value for --root")
-      const value = args[++i]
-      if (value.trim() === "") throw new Error("missing value for --root")
-      root = value
-      continue
-    }
-    if (arg.startsWith("--root=")) {
-      root = arg.slice("--root=".length)
-      if (root.trim() === "") throw new Error("missing value for --root")
-      continue
-    }
-    throw new Error(`unknown argument: ${arg}`)
-  }
-  return { dryRun, root }
 }
 
 function parseOptions(
@@ -211,56 +182,6 @@ async function main(argv: string[]): Promise<number> {
       const report = cleanup({ roots: roots.cfg, dryRun: rest.includes("--dry-run") })
       process.stdout.write(`${report.summary}\n`)
       return 0
-    }
-
-    if (cmd === "migrate") {
-      let parsed: { dryRun: boolean; root?: string }
-      try {
-        parsed = parseMigrateArgs(rest)
-      } catch (err) {
-        console.error(`work: ${errorMessage(err)}`)
-        console.error("usage: work migrate [--dry-run] [--root R]")
-        return 2
-      }
-      if (parsed.root !== undefined) {
-        const rootPath = resolve(expandHome(parsed.root))
-        let isDirectory = false
-        try {
-          isDirectory = statSync(rootPath).isDirectory()
-        } catch {
-          isDirectory = false
-        }
-        if (!isDirectory) {
-          console.error(`work: root not found: ${parsed.root}`)
-          return 2
-        }
-      }
-      let roots: RootsConfig | undefined
-      if (parsed.root === undefined) {
-        const loaded = readRoots()
-        if (!loaded.ok) {
-          console.error(loaded.message)
-          return 2
-        }
-        roots = loaded.cfg
-      }
-      try {
-        const report = migrateRoots(
-          parsed.root !== undefined
-            ? { root: parsed.root, dryRun: parsed.dryRun }
-            : { roots, dryRun: parsed.dryRun },
-        )
-        process.stdout.write(renderMigrationReport(report) + "\n")
-        const failed = report.roots.reduce((n, root) => n + root.errors.length, 0)
-        if (failed > 0) {
-          console.error(`work: migrate finished with ${failed} error(s); see ERROR lines above`)
-          return 1
-        }
-        return 0
-      } catch (err) {
-        console.error(`work: migrate failed: ${errorMessage(err)}`)
-        return 1
-      }
     }
 
     if (cmd === "idea") {
