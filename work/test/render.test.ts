@@ -44,9 +44,48 @@ function section(html: string, key: string): string {
   const start = html.indexOf(`data-key="section:${key}"`)
   assert.ok(start !== -1, `missing section ${key}`)
   const open = html.lastIndexOf("<details", start)
-  const next = html.indexOf('<details class="state-section"', start)
-  return html.slice(open, next === -1 ? html.length : next)
+  const ends = ['<details class="state-section"', '<details class="cleanup"']
+    .map((marker) => html.indexOf(marker, start))
+    .filter((at) => at !== -1)
+  return html.slice(open, ends.length === 0 ? html.length : Math.min(...ends))
 }
+
+function cleanupSection(html: string): string {
+  const start = html.indexOf('<details class="cleanup"')
+  assert.ok(start !== -1, "missing cleanup section")
+  return html.slice(start)
+}
+
+function nested(cleanup: string, key: string): string {
+  const start = cleanup.indexOf(`data-key="section:${key}"`)
+  assert.ok(start !== -1, `missing ${key}`)
+  const open = cleanup.lastIndexOf("<details", start)
+  return cleanup.slice(open, cleanup.indexOf("</details>", start))
+}
+
+function countOf(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1
+}
+
+function li(list: string, id: string): string {
+  const at = list.indexOf(`<code>${id}</code>`)
+  assert.ok(at !== -1, `missing row ${id}`)
+  return list.slice(list.lastIndexOf("<li", at), list.indexOf("</li>", at))
+}
+
+const REPORT = {
+  file: "cleanup-2026-12-15.json",
+  date: "2026-12-15",
+  archived: ["demo-repo/gone-one", "demo-repo/gone-two"],
+  suggested: ["demo-repo/both", "demo-repo/orphan"],
+}
+
+const FLAGGED = [
+  item({ id: "demo-repo/both", title: "Both Title", state: "built", flags: ["closable", "stale"] }),
+  item({ id: "demo-repo/closable", title: "Closable Title", state: "built", flags: ["closable"] }),
+  item({ id: "demo-repo/stale", title: "Stale Title", state: "idea", flags: ["stale"] }),
+  item({ id: "demo-repo/plain", title: "Plain Title", state: "building" }),
+]
 
 const ALL_STATES = [
   item({ id: "r/i1", state: "idea", proposal: "unproposed" }),
@@ -171,11 +210,131 @@ test("renderBody shows state sections as details with counts, open only for live
   assert.ok(!html.includes("group-plane") && !html.includes("data-parent="), "no plane/parent nesting")
 })
 
-test("renderBody keeps the cleanup section first and says when there are no items", () => {
+test("renderBody puts the cleanup section last and says when there are no items", () => {
   const html = renderBody([], null, NOW)
-  assert.ok(html.indexOf('id="cleanup"') < html.indexOf('data-key="section:ideas"'))
+  assert.ok(html.indexOf('id="cleanup"') > html.indexOf('data-key="section:closed"'))
   assert.ok(html.includes("No work items."))
   assert.ok(html.includes("Ideas (0)") && html.includes("Closed (0)"))
+})
+
+test("cleanup_is_one_collapsed_details_after_the_state_sections", () => {
+  const html = renderBody(FLAGGED, REPORT, NOW)
+  assert.equal(countOf(html, 'id="cleanup"'), 1)
+  const open = html.slice(html.indexOf('<details class="cleanup"'), html.indexOf(">", html.indexOf('<details class="cleanup"')) + 1)
+  assert.equal(open, '<details class="cleanup" id="cleanup" data-key="section:cleanup">', "collapsed by default")
+  for (const key of ["building", "built", "ideas", "closed"]) {
+    assert.ok(html.indexOf('id="cleanup"') > html.indexOf(`data-key="section:${key}"`), `cleanup after ${key}`)
+  }
+  assert.ok(!html.includes("Cleanup this week") && !html.includes("Closable now") && !html.includes("Stale — consider"))
+})
+
+test("cleanup_badge_counts_the_deduplicated_union_and_no_id_appears_twice", () => {
+  const cleanup = cleanupSection(renderBody(FLAGGED, REPORT, NOW))
+  const summary = cleanup.slice(cleanup.indexOf("<summary>"), cleanup.indexOf("</summary>"))
+  assert.ok(summary.includes("Cleanup"))
+  // union of report.suggested {both, orphan} and flagged {both, closable, stale}
+  assert.match(summary, /<span class="badge">4 to review<\/span>/)
+  const suggested = nested(cleanup, "cleanup-suggested")
+  assert.ok(suggested.includes("Suggested (4)"))
+  for (const id of ["demo-repo/both", "demo-repo/orphan", "demo-repo/closable", "demo-repo/stale"]) {
+    assert.equal(countOf(cleanup, `<code>${id}</code>`), 1, `${id} once`)
+  }
+  assert.ok(!cleanup.includes("demo-repo/plain"))
+  assert.ok(nested(cleanup, "cleanup-archived").includes("Archived (2)"))
+})
+
+test("cleanup_suggestion_rows_carry_title_and_closable_stale_pills", () => {
+  const suggested = nested(cleanupSection(renderBody(FLAGGED, REPORT, NOW)), "cleanup-suggested")
+  const both = li(suggested, "demo-repo/both")
+  assert.ok(both.includes("Both Title"))
+  assert.ok(both.includes('class="pill flag-closable"') && both.includes('class="pill flag-stale"'))
+  const closable = li(suggested, "demo-repo/closable")
+  assert.ok(closable.includes("Closable Title") && closable.includes("flag-closable") && !closable.includes("flag-stale"))
+  const stale = li(suggested, "demo-repo/stale")
+  assert.ok(stale.includes("Stale Title") && stale.includes("flag-stale") && !stale.includes("flag-closable"))
+  assert.ok(!li(suggested, "demo-repo/orphan").includes("pill"), "report id with no item has no pills")
+})
+
+test("cleanup_suggested_is_open_and_archived_is_collapsed_with_the_existing_actions", () => {
+  const cleanup = cleanupSection(renderBody(FLAGGED, REPORT, NOW))
+  assert.ok(cleanup.includes('<details class="cleanup-group" data-key="section:cleanup-suggested" open>'))
+  assert.ok(cleanup.includes('<details class="cleanup-group" data-key="section:cleanup-archived">'))
+  const suggested = nested(cleanup, "cleanup-suggested")
+  for (const id of ["demo-repo/both", "demo-repo/orphan", "demo-repo/closable", "demo-repo/stale"]) {
+    for (const outcome of ["shipped", "parked", "dropped"]) {
+      assert.ok(li(suggested, id).includes(`data-action="close" data-outcome="${outcome}" data-id="${id}"`), `${id} ${outcome}`)
+    }
+    assert.ok(!li(suggested, id).includes('data-action="reopen"'))
+  }
+  const archived = nested(cleanup, "cleanup-archived")
+  for (const id of REPORT.archived) {
+    assert.ok(li(archived, id).includes(`data-action="reopen" data-id="${id}"`))
+    assert.ok(!li(archived, id).includes('data-action="close"'))
+  }
+  assert.ok(cleanup.includes("Last cleanup report <code>cleanup-2026-12-15.json</code>: archived 2, suggested 2"))
+})
+
+test("cleanup_without_a_report_lists_flagged_items_only_and_says_nothing_to_review_when_empty", () => {
+  const cleanup = cleanupSection(renderBody(FLAGGED, null, NOW))
+  assert.ok(!cleanup.includes("Last cleanup report"))
+  assert.ok(!cleanup.includes("section:cleanup-archived"))
+  assert.match(cleanup, /<span class="badge">3 to review<\/span>/)
+  assert.ok(nested(cleanup, "cleanup-suggested").includes("Suggested (3)"))
+  assert.ok(!cleanup.includes("demo-repo/orphan"))
+
+  const empty = cleanupSection(renderBody([item({ id: "demo-repo/plain" })], null, NOW))
+  assert.match(empty, /<summary>Cleanup <span class="badge">nothing to review<\/span><\/summary>/)
+})
+
+test("cleanup_skips_report_suggestions_whose_item_is_already_closed", () => {
+  const html = renderBody(
+    [
+      item({ id: "demo-repo/shipped", state: "shipped" }),
+      item({ id: "demo-repo/parked", state: "parked" }),
+      item({ id: "demo-repo/dropped", state: "dropped" }),
+      item({ id: "demo-repo/live", state: "building" }),
+    ],
+    {
+      file: "cleanup-2026-12-15.json",
+      date: "",
+      archived: [],
+      suggested: ["demo-repo/shipped", "demo-repo/parked", "demo-repo/dropped", "demo-repo/live", "demo-repo/orphan"],
+    },
+    NOW,
+  )
+  const cleanup = cleanupSection(html)
+  const suggested = nested(cleanup, "cleanup-suggested")
+  for (const id of ["demo-repo/shipped", "demo-repo/parked", "demo-repo/dropped"]) {
+    assert.ok(!suggested.includes(`<code>${id}</code>`), `${id} is closed and not suggested`)
+  }
+  assert.ok(li(suggested, "demo-repo/live").includes('data-action="close"'))
+  assert.ok(li(suggested, "demo-repo/orphan").includes('data-action="close"'), "id with no scanned item stays")
+  assert.ok(suggested.includes("Suggested (2)"))
+  assert.match(cleanup, /<span class="badge">2 to review<\/span>/)
+})
+
+test("cleanup_escapes_report_ids_and_titles", () => {
+  const html = renderBody(
+    [item({ id: "demo-repo/<x>", title: "<b>T</b>", flags: ["stale"] })],
+    { file: "cleanup-<f>.json", date: "", archived: ["demo-repo/<a>"], suggested: ["demo-repo/<s>"] },
+    NOW,
+  )
+  const cleanup = cleanupSection(html)
+  assert.ok(!/<(x|a|s|f|b)>/.test(cleanup), "raw markup leaked")
+  assert.ok(cleanup.includes("demo-repo/&lt;a&gt;") && cleanup.includes("demo-repo/&lt;s&gt;"))
+  assert.ok(cleanup.includes("&lt;b&gt;T&lt;/b&gt;") && cleanup.includes("cleanup-&lt;f&gt;.json"))
+})
+
+test("page_header_links_to_the_cleanup_section_and_opens_it", () => {
+  const page = readFileSync(fileURLToPath(new URL("../page.html", import.meta.url)), "utf8")
+  const header = page.slice(page.indexOf("<header>"), page.indexOf("</header>"))
+  assert.ok(header.includes('<a href="#cleanup" id="cleanup-link">Cleanup</a>'))
+  const script = page.slice(page.indexOf("<script"), page.indexOf("</script>"))
+  assert.match(script, /cleanup-link/)
+  assert.match(script, /location\.hash === "#cleanup"/)
+  const css = page.slice(page.indexOf("<style>"), page.indexOf("</style>"))
+  assert.match(css, /\.badge/)
+  assert.match(css, /\.cleanup .actions/)
 })
 
 test("a row shows title, repo, plane, ticket, slices, flag pills and age on one line", () => {
@@ -304,5 +463,24 @@ test("closed_rows_show_their_state_as_a_visible_tag_and_live_rows_do_not", () =>
   }
   for (const id of ["r/i1", "r/s1", "r/p1", "r/b1", "r/d1"]) {
     assert.ok(!article(html, id).includes('class="tag state"'), `${id} has no state tag`)
+  }
+})
+
+test("archived_lists_only_ids_whose_item_is_closed_or_missing", () => {
+  const cleanup = cleanupSection(
+    renderBody(
+      [
+        item({ id: "demo-repo/reopened", state: "building" }),
+        item({ id: "demo-repo/still-parked", state: "parked" }),
+      ],
+      { ...REPORT, archived: ["demo-repo/reopened", "demo-repo/still-parked", "demo-repo/vanished"] },
+      NOW,
+    ),
+  )
+  const archived = nested(cleanup, "cleanup-archived")
+  assert.ok(archived.includes("Archived (2)"))
+  assert.ok(!archived.includes("demo-repo/reopened"), "a live item is no longer archived")
+  for (const id of ["demo-repo/still-parked", "demo-repo/vanished"]) {
+    assert.ok(li(archived, id).includes(`data-action="reopen" data-id="${id}"`), id)
   }
 })

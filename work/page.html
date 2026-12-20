@@ -18,14 +18,22 @@ header h1 { margin: 0; font-size: var(--fontSizes-lg); font-weight: var(--fontWe
 #status { margin-left: auto; font-size: var(--fontSizes-xsm); color: var(--colors-neutral600); }
 #status.error { color: var(--colors-danger); }
 main { padding: var(--space-lg); max-width: 1100px; margin: 0 auto; }
-h2 { font-size: var(--fontSizes-md); font-weight: var(--fontWeights-lg); margin: var(--space-xlg) 0 var(--space-xxsm);
-  text-transform: capitalize; }
-h3 { font-size: var(--fontSizes-xsm); font-weight: var(--fontWeights-lg); margin: var(--space-lg) 0 var(--space-xxsm);
-  text-transform: uppercase; color: var(--colors-neutral600); }
-.cleanup { border: 1px solid var(--colors-neutral200); border-radius: var(--radii-sm);
-  padding: var(--space-xsm) var(--space-lg); margin-bottom: var(--space-xlg); background: var(--colors-neutral100); }
-.cleanup h2 { margin-top: var(--space-xxxsm); }
-.cleanup .actions { display: inline-flex; gap: var(--space-xxsm); }
+header a { color: var(--colors-primary700); }
+.cleanup { margin: var(--space-xlg) 0 var(--space-lg); border-top: 1px solid var(--colors-neutral200);
+  padding-top: var(--space-xsm); }
+.cleanup > summary { cursor: pointer; font-size: var(--fontSizes-md); font-weight: var(--fontWeights-lg);
+  padding: var(--space-xxxsm) 0; }
+.badge { font-size: var(--fontSizes-xsm); font-weight: var(--fontWeights-md); line-height: var(--lineHeights-sm);
+  padding: var(--space-xxxsm) var(--space-xsm); border-radius: var(--radii-full); white-space: nowrap;
+  background: var(--colors-primary); color: var(--colors-onPrimary); }
+.cleanup .report { margin: var(--space-xxsm) 0; font-size: var(--fontSizes-xsm); color: var(--colors-neutral600); }
+.cleanup-group { margin: var(--space-xsm) 0 0 var(--space-lg); }
+.cleanup-group > summary { cursor: pointer; font-weight: var(--fontWeights-md); color: var(--colors-neutral700); }
+.cleanup ul { list-style: none; margin: 0; padding: 0; }
+.cleanup li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xxsm);
+  padding: var(--space-xxxsm) var(--space-xsm); border-bottom: 1px solid var(--colors-neutral100); }
+.cleanup li .title { color: var(--colors-neutral700); }
+.cleanup .actions { display: flex; gap: var(--space-xxxsm); margin-left: auto; }
 .state-section { margin: var(--space-lg) 0; }
 .state-section > summary { cursor: pointer; font-size: var(--fontSizes-md); font-weight: var(--fontWeights-lg);
   padding: var(--space-xxxsm) 0; border-bottom: 1px solid var(--colors-neutral200); }
@@ -73,6 +81,7 @@ input[type="checkbox"] { accent-color: var(--colors-primary); }
 <header>
   <h1>Work index</h1>
   <label><input type="checkbox" id="filter-unproposed"> Unproposed only</label>
+  <a href="#cleanup" id="cleanup-link">Cleanup</a>
   <span id="status" role="status">connecting</span>
 </header>
 <main id="content">
@@ -95,12 +104,25 @@ input[type="checkbox"] { accent-color: var(--colors-primary); }
     content.classList.toggle("only-unproposed", filter.checked)
   }
 
+  // deferred: open <details> state resets on every swap, restored by data-key in the next slice (AC9)
   function setHtml(html) {
     if (typeof html === "string") content.innerHTML = html
     applyFilter()
   }
 
   filter.addEventListener("change", applyFilter)
+
+  // A closed <details> target does not open itself on a fragment jump.
+  function openCleanup() {
+    const cleanup = document.getElementById("cleanup")
+    if (cleanup) cleanup.open = true
+  }
+  document.getElementById("cleanup-link").addEventListener("click", openCleanup)
+  if (location.hash === "#cleanup") {
+    openCleanup()
+    const cleanup = document.getElementById("cleanup")
+    if (cleanup) cleanup.scrollIntoView()
+  }
 
   async function post(path, body) {
     const res = await fetch(path, {

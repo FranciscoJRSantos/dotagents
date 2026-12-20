@@ -180,15 +180,6 @@ export function latestCleanupReport(stateDir: string): CleanupReport | null {
   return null
 }
 
-function renderIdList(entries: Array<{ id: string; title: string }>): string {
-  if (entries.length === 0) return `<p class="empty">None.</p>`
-  const lis = entries.map(
-    (entry) =>
-      `<li><code>${escapeHtml(entry.id)}</code> — ${escapeHtml(entry.title)}</li>`,
-  )
-  return `<ul>${lis.join("")}</ul>`
-}
-
 function closeButtons(id: string): string {
   return [
     `<button type="button" data-action="close" data-outcome="shipped" data-id="${id}">Close</button>`,
@@ -201,36 +192,68 @@ function reopenButton(id: string): string {
   return `<button type="button" data-action="reopen" data-id="${id}">Reopen</button>`
 }
 
-function renderReportIds(ids: string[], actions: (id: string) => string): string {
-  if (ids.length === 0) return `<p class="empty">None.</p>`
-  const lis = ids.map((raw) => {
-    const id = escapeHtml(raw)
-    return `<li><code>${id}</code> <span class="actions">${actions(id)}</span></li>`
-  })
-  return `<ul>${lis.join("")}</ul>`
+const CLEANUP_FLAGS = ["closable", "stale"]
+
+function renderCleanupRow(raw: string, item: Item | undefined, actions: (id: string) => string): string {
+  const id = escapeHtml(raw)
+  const title = item ? `<span class="title">${escapeHtml(item.title)}</span>` : ""
+  const pills = (item?.flags ?? [])
+    .filter((flag) => CLEANUP_FLAGS.includes(flag))
+    .map((flag) => `<span class="pill flag-${escapeHtml(flag)}">${escapeHtml(flag)}</span>`)
+    .join("")
+  return `<li><code>${id}</code>${title}${pills}<span class="actions">${actions(id)}</span></li>`
+}
+
+function renderCleanupGroup(key: string, label: string, open: boolean, rows: string[]): string {
+  const list = rows.length === 0 ? `<p class="empty">None.</p>` : `<ul>${rows.join("")}</ul>`
+  return [
+    `<details class="cleanup-group" data-key="section:${key}"${open ? " open" : ""}>`,
+    `<summary>${label} (${rows.length})</summary>`,
+    list,
+    `</details>`,
+  ].join("\n")
 }
 
 function renderCleanup(items: Item[], report: CleanupReport | null): string {
-  const closable = items.filter((item) => item.flags.includes("closable"))
-  const stale = items.filter((item) => item.flags.includes("stale"))
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const isClosed = (id: string) => {
+    const item = byId.get(id)
+    return item !== undefined && CLOSED_STATES.has(item.state)
+  }
+  const isLive = (id: string) => byId.has(id) && !isClosed(id)
+  const suggested = new Set((report?.suggested ?? []).filter((id) => !isClosed(id)))
+  for (const item of items) {
+    if (item.flags.some((flag) => CLEANUP_FLAGS.includes(flag))) suggested.add(item.id)
+  }
+  const badge = suggested.size === 0 ? "nothing to review" : `${suggested.size} to review`
   const lines: string[] = [
-    `<section class="cleanup" id="cleanup">`,
-    `<h2>Cleanup this week</h2>`,
+    `<details class="cleanup" id="cleanup" data-key="section:cleanup">`,
+    `<summary>Cleanup <span class="badge">${badge}</span></summary>`,
   ]
   if (report) {
     lines.push(
       `<p class="report">Last cleanup report <code>${escapeHtml(report.file)}</code>: archived ${report.archived.length}, suggested ${report.suggested.length}</p>`,
     )
-    lines.push(`<h3>Archived by cleanup (${report.archived.length})</h3>`)
-    lines.push(renderReportIds(report.archived, reopenButton))
-    lines.push(`<h3>Suggested by cleanup (${report.suggested.length})</h3>`)
-    lines.push(renderReportIds(report.suggested, closeButtons))
   }
-  lines.push(`<h3>Closable now (${closable.length})</h3>`)
-  lines.push(renderIdList(closable.map((item) => ({ id: item.id, title: item.title }))))
-  lines.push(`<h3>Stale — consider closing (${stale.length})</h3>`)
-  lines.push(renderIdList(stale.map((item) => ({ id: item.id, title: item.title }))))
-  lines.push(`</section>`)
+  lines.push(
+    renderCleanupGroup(
+      "cleanup-suggested",
+      "Suggested",
+      true,
+      [...suggested].map((id) => renderCleanupRow(id, byId.get(id), closeButtons)),
+    ),
+  )
+  if (report) {
+    lines.push(
+      renderCleanupGroup(
+        "cleanup-archived",
+        "Archived",
+        false,
+        report.archived.filter((id) => !isLive(id)).map((id) => renderCleanupRow(id, undefined, reopenButton)),
+      ),
+    )
+  }
+  lines.push(`</details>`)
   return lines.join("\n")
 }
 
@@ -295,9 +318,10 @@ export function renderBody(
   report: CleanupReport | null,
   now: number = Date.now(),
 ): string {
-  const out: string[] = [renderCleanup(items, report)]
+  const out: string[] = []
   if (items.length === 0) out.push(`<p class="empty">No work items.</p>`)
   for (const section of groupByState(items)) out.push(renderSection(section, now))
+  out.push(renderCleanup(items, report))
   return out.join("\n")
 }
 

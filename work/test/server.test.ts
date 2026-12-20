@@ -316,7 +316,8 @@ test("serves one page grouped by state with escaped titles, filter and buttons",
     assert.match(html, /Unproposed/i)
     assert.ok(html.includes("only-unproposed"), "missing unproposed filter style/logic")
     assert.ok(html.includes('id="cleanup"'), "missing cleanup section")
-    assert.ok(html.includes("Cleanup this week"))
+    assert.ok(html.includes('<a href="#cleanup" id="cleanup-link">Cleanup</a>'), "missing cleanup header link")
+    assert.ok(html.indexOf('id="cleanup"') > iClosed, "cleanup sits after the state sections")
     assert.ok(html.includes("EventSource"), "page must subscribe to SSE")
 
     const workIndex = article(html, "dotagents/work-index")
@@ -351,7 +352,7 @@ test("serves one page grouped by state with escaped titles, filter and buttons",
   }
 })
 
-test("page shows Cleanup this week with derived stale/closable items and the latest report", async () => {
+test("page shows the Cleanup section with derived stale/closable items and the latest report", async () => {
   const root = mkdtempSync(join(tmpdir(), "serve-"))
   const repo = makeRepo(root, "dotagents")
   const sha = commitFile(repo, "README.md", "base\n")
@@ -379,14 +380,18 @@ test("page shows Cleanup this week with derived stale/closable items and the lat
     assert.equal(page.status, 200)
     const start = page.body.indexOf('id="cleanup"')
     assert.ok(start !== -1)
-    const cleanup = page.body.slice(start, page.body.indexOf("</section>", start))
-    assert.ok(cleanup.includes("Cleanup this week"))
+    const cleanup = page.body.slice(start, page.body.indexOf("</main>", start))
+    assert.ok(cleanup.includes("<summary>Cleanup "))
     assert.ok(cleanup.includes("cleanup-2026-12-15.json"))
     assert.ok(cleanup.includes("archived 1, suggested 1"))
-    assert.ok(cleanup.includes("Closable now (1)"))
-    assert.ok(cleanup.includes("dotagents/built-thing"))
-    assert.ok(cleanup.includes("Stale"))
-    assert.ok(cleanup.includes("dotagents/old-idea"))
+    const row = (id: string) => {
+      const at = cleanup.indexOf(`<code>${id}</code>`)
+      assert.ok(at !== -1, `missing ${id}`)
+      return cleanup.slice(at, cleanup.indexOf("</li>", at))
+    }
+    assert.ok(row("dotagents/built-thing").includes("flag-closable"), "closable item shows with its pill")
+    assert.ok(row("dotagents/old-idea").includes("flag-stale"), "stale item shows with its pill")
+    assert.ok(cleanup.includes('<span class="badge">2 to review</span>'))
   } finally {
     await srv.close()
   }
@@ -395,9 +400,10 @@ test("page shows Cleanup this week with derived stale/closable items and the lat
   try {
     const page = await request(bare.url)
     assert.equal(page.status, 200)
-    assert.ok(page.body.includes("Cleanup this week"))
+    assert.ok(page.body.includes('id="cleanup"'))
     assert.ok(!page.body.includes("Last cleanup report"))
-    assert.ok(page.body.includes("dotagents/built-thing"))
+    const at = page.body.indexOf('id="cleanup"')
+    assert.ok(page.body.slice(at).includes("<code>dotagents/built-thing</code>"))
   } finally {
     await bare.close()
   }
@@ -875,7 +881,7 @@ test("a new cleanup report in stateDir reaches an open SSE client", async () => 
   try {
     const page = await request(srv.url)
     assert.equal(page.status, 200)
-    assert.ok(page.body.includes("Cleanup this week"))
+    assert.ok(page.body.includes('id="cleanup"'))
     assert.ok(!page.body.includes("Last cleanup report"))
 
     await sse.waitFor((e) => e.event === "items", 2000)
@@ -1124,7 +1130,7 @@ test("the cleanup section lists the report's archived ids with reopen and sugges
   try {
     const page = await request(srv.url)
     const at = page.body.indexOf('id="cleanup"')
-    const section = page.body.slice(at, page.body.indexOf("</section>", at))
+    const section = page.body.slice(at, page.body.indexOf("</main>", at))
     assert.ok(section.includes("dotagents/&lt;gone&gt;"), section)
     assert.ok(!section.includes("<gone>"))
     assert.ok(
