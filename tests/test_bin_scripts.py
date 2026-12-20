@@ -270,21 +270,12 @@ def test_artifact_dir_warns_on_legacy_layout_without_moving(tmp_path):
     assert legacy.is_file()
 
 
-@pytest.mark.parametrize("legacy", ["handoffs/20260101-000000.md", "STATE.md"])
-def test_artifact_dir_warns_on_legacy_handoffs_and_state(tmp_path, legacy):
+def test_artifact_dir_current_state_and_handoffs_are_not_legacy(tmp_path):
     repo = git_repo(tmp_path)
-    path = repo / ".agents" / legacy
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("x")
-    assert "LEGACY LAYOUT" in run("artifact-dir", cwd=repo).stderr
-
-
-def test_artifact_dir_new_layout_global_handoff_is_not_legacy(tmp_path):
-    repo = git_repo(tmp_path)
-    path = repo / ".agents/handoffs/20260101-000000.org"
+    path = repo / ".agents/handoffs/20260101-000000.md"
     path.parent.mkdir(parents=True)
     path.write_text("x")
-    (repo / ".agents/STATE.org").write_text("x")
+    (repo / ".agents/STATE.md").write_text("x")
     result = run("artifact-dir", cwd=repo)
     assert result.returncode == 1
     assert result.stdout == "NONE\n"

@@ -58,25 +58,16 @@ class TestScan:
         assert ".agents" in result.stdout
         assert "Legacy files: 1" in result.stdout
 
-    def test_scan_finds_legacy_handoffs(self, agents_dir):
-        """scan detects .md files directly under handoffs/ as legacy."""
+    def test_scan_ignores_current_state_and_handoffs(self, agents_dir):
+        """STATE.md and handoffs/*.md are the current layout, not legacy."""
         handoffs = agents_dir / "handoffs"
         handoffs.mkdir()
         (handoffs / "20241109-123456.md").write_text("# Handoff\n")
-
-        result = run_layout(["scan", str(agents_dir.parent)], cwd=agents_dir.parent)
-        assert result.returncode == 0
-        assert ".agents" in result.stdout
-        assert "Legacy files: 1" in result.stdout
-
-    def test_scan_finds_legacy_state_md(self, agents_dir):
-        """scan detects STATE.md as legacy."""
         (agents_dir / "STATE.md").write_text("---\nstatus: active\n---\n")
 
         result = run_layout(["scan", str(agents_dir.parent)], cwd=agents_dir.parent)
         assert result.returncode == 0
-        assert ".agents" in result.stdout
-        assert "Legacy files: 1" in result.stdout
+        assert "Legacy files" not in result.stdout
 
     def test_scan_ignores_new_layout(self, agents_dir):
         """scan does not flag the new layout (per-work folders) as legacy."""
@@ -229,27 +220,19 @@ class TestReorganize:
         assert (agents_dir / "archive" / "misc" / "random-notes.md").exists()
         assert (agents_dir / "archive" / "misc" / "screenshot.png").exists()
 
-    def test_reorganize_handoffs(self, agents_dir):
-        """reorganize moves handoffs/*.md to archive/handoffs/."""
+    def test_reorganize_leaves_state_and_handoffs_in_place(self, agents_dir):
+        """reorganize never archives the live STATE.md or standalone handoffs."""
         handoffs = agents_dir / "handoffs"
         handoffs.mkdir()
         (handoffs / "20241109-123456.md").write_text("# Handoff\n")
-        (handoffs / "20241110-090000.md").write_text("# Handoff 2\n")
-
-        result = run_layout(["reorganize", str(agents_dir)], cwd=agents_dir.parent)
-        assert result.returncode == 0
-
-        assert (agents_dir / "archive" / "handoffs" / "20241109-123456.md").exists()
-        assert (agents_dir / "archive" / "handoffs" / "20241110-090000.md").exists()
-
-    def test_reorganize_state_md(self, agents_dir):
-        """reorganize moves STATE.md to archive/STATE.md."""
         (agents_dir / "STATE.md").write_text("---\nstatus: active\n---\n")
 
         result = run_layout(["reorganize", str(agents_dir)], cwd=agents_dir.parent)
         assert result.returncode == 0
 
-        assert (agents_dir / "archive" / "STATE.md").exists()
+        assert (handoffs / "20241109-123456.md").exists()
+        assert (agents_dir / "STATE.md").exists()
+        assert not (agents_dir / "archive" / "STATE.md").exists()
 
     def test_reorganize_dry_run(self, agents_dir):
         """reorganize --dry-run shows what would be done without making changes."""
@@ -284,21 +267,15 @@ class TestReorganize:
         assert "Files skipped: 1" in result.stdout
 
     def test_reorganize_removes_empty_directories(self, agents_dir):
-        """reorganize removes empty artifacts/ and handoffs/ directories after moving files."""
+        """reorganize removes an empty artifacts/ directory after moving files."""
         artifacts = agents_dir / "artifacts"
         artifacts.mkdir()
         (artifacts / "main-plan.md").write_text("---\nstatus: active\n---\n")
 
-        handoffs = agents_dir / "handoffs"
-        handoffs.mkdir()
-        (handoffs / "20241109-123456.md").write_text("# Handoff\n")
-
         result = run_layout(["reorganize", str(agents_dir)], cwd=agents_dir.parent)
         assert result.returncode == 0
 
-        # Empty directories should be removed
         assert not artifacts.exists()
-        assert not handoffs.exists()
 
     def test_reorganize_complex_scenario(self, agents_dir):
         """reorganize handles a complex mix of legacy files."""
@@ -335,13 +312,10 @@ class TestReorganize:
         assert (agents_dir / "archive" / "feat-org-artifacts" / "review.md").exists()
         assert (agents_dir / "archive" / "org-artifacts" / "decisions.md").exists()
         assert (agents_dir / "archive" / "PROJ-456" / "fix-bug.md").exists()
-        assert (agents_dir / "archive" / "handoffs" / "20241109-123456.md").exists()
-        assert (agents_dir / "archive" / "STATE.md").exists()
-
-        # Check artifacts/ and handoffs/ removed
         assert not (agents_dir / "artifacts").exists()
-        assert not (agents_dir / "handoffs").exists()
-        assert not (agents_dir / "STATE.md").exists()
+        # Current-layout files stay put
+        assert (handoffs / "20241109-123456.md").exists()
+        assert (agents_dir / "STATE.md").exists()
 
     def test_reorganize_from_repo_root(self, repo):
         """reorganize accepts the repo root and finds .agents/ inside."""

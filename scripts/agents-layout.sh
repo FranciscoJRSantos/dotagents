@@ -96,26 +96,7 @@ cmd_scan() {
                 done < <(find "$agents_dir/artifacts" -maxdepth 1 -type f -print0 2>/dev/null)
             fi
 
-            # Check for files directly under handoffs/
-            if [[ -d "$agents_dir/handoffs" ]]; then
-                while IFS= read -r -d '' file; do
-                    if [[ -f "$file" ]]; then
-                        is_legacy=1
-                        legacy_files+=("$file")
-                        # Handoffs are always considered "open" for scan purposes
-                        open_work+=("$file")
-                    fi
-                done < <(find "$agents_dir/handoffs" -maxdepth 1 -type f -name "*.md" -print0 2>/dev/null)
-            fi
-
-            # Check for STATE.md
-            if [[ -f "$agents_dir/STATE.md" ]]; then
-                is_legacy=1
-                legacy_files+=("$agents_dir/STATE.md")
-                if has_open_work "$agents_dir/STATE.md"; then
-                    open_work+=("$agents_dir/STATE.md")
-                fi
-            fi
+            # .agents/STATE.md and .agents/handoffs/*.md are the current layout, never legacy.
 
             if [[ $is_legacy -eq 1 ]]; then
                 found=$((found + 1))
@@ -209,19 +190,7 @@ get_destination() {
         return
     fi
 
-    # Pattern 4: STATE.md
-    if [[ "$filename" == "STATE.md" ]]; then
-        echo "$agents_dir/archive/STATE.md"
-        return
-    fi
-
-    # Pattern 5: handoffs/*.md
-    if [[ "$(dirname "$file")" == "$agents_dir/handoffs" && "$filename" == *.md ]]; then
-        echo "$agents_dir/archive/handoffs/$filename"
-        return
-    fi
-
-    # Pattern 6: anything else goes to misc/
+    # Pattern 4: anything else goes to misc/
     echo "$agents_dir/archive/misc/$filename"
 }
 
@@ -315,41 +284,6 @@ cmd_reorganize() {
         if [[ $dry_run -eq 0 && -d "$agents_dir/artifacts" ]]; then
             rmdir "$agents_dir/artifacts" 2>/dev/null || true
         fi
-    fi
-
-    # Process files in handoffs/
-    if [[ -d "$agents_dir/handoffs" ]]; then
-        while IFS= read -r -d '' file; do
-            if [[ -f "$file" ]]; then
-                local dest
-                dest="$(get_destination "$file" "$agents_dir")"
-
-                local relative_src="${file#$agents_dir/}"
-                local relative_dest="${dest#$agents_dir/}"
-
-                echo -e "  ${GREEN}$relative_src${NC} → $relative_dest"
-
-                move_one "$file" "$dest"
-            fi
-        done < <(find "$agents_dir/handoffs" -maxdepth 1 -type f -name "*.md" -print0 2>/dev/null)
-
-        # Remove empty handoffs directory
-        if [[ $dry_run -eq 0 && -d "$agents_dir/handoffs" ]]; then
-            rmdir "$agents_dir/handoffs" 2>/dev/null || true
-        fi
-    fi
-
-    # Process STATE.md
-    if [[ -f "$agents_dir/STATE.md" ]]; then
-        local dest
-        dest="$(get_destination "$agents_dir/STATE.md" "$agents_dir")"
-
-        local relative_src="STATE.md"
-        local relative_dest="${dest#$agents_dir/}"
-
-        echo -e "  ${GREEN}$relative_src${NC} → $relative_dest"
-
-        move_one "$agents_dir/STATE.md" "$dest"
     fi
 
     echo

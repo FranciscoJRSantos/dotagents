@@ -53,9 +53,9 @@ R=.agents/archive
 SLUG="${1:-}"
 
 legacy=false
-if [ -f .agents/STATE.md ] ||
-   [ -n "$(find -H "$A" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | head -1)" ] ||
-   [ -n "$(find -H .agents/handoffs -mindepth 1 -maxdepth 1 -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+# Only flat files directly under artifacts/ are legacy; .agents/STATE.md and
+# .agents/handoffs/*.md are the current layout.
+if [ -n "$(find -H "$A" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | head -1)" ]; then
   legacy=true
 fi
 if [ "$legacy" = true ]; then
