@@ -249,7 +249,7 @@ test("serve refuses a non-loopback bind host", async () => {
   }
 })
 
-test("serves one page grouped by plane, parent and repo with escaped titles, filter and buttons", async () => {
+test("serves one page grouped by state with escaped titles, filter and buttons", async () => {
   const root = mkdtempSync(join(tmpdir(), "serve-"))
   const personal = join(root, "personal")
   const company = join(root, "company")
@@ -296,24 +296,21 @@ test("serves one page grouped by plane, parent and repo with escaped titles, fil
       "expected escaped title in page",
     )
 
-    const iPersonal = html.indexOf('data-plane="personal"')
-    const iCompany = html.indexOf('data-plane="company"')
-    assert.ok(iPersonal !== -1 && iCompany !== -1, "missing plane groups")
-    assert.ok(iPersonal < iCompany, "planes must follow config order: personal then company")
+    const iPlanned = html.indexOf('data-key="section:planned"')
+    const iSpecced = html.indexOf('data-key="section:specced"')
+    const iIdeas = html.indexOf('data-key="section:ideas"')
+    const iClosed = html.indexOf('data-key="section:closed"')
+    assert.ok(iPlanned !== -1 && iSpecced !== -1 && iIdeas !== -1 && iClosed !== -1, "missing state sections")
+    assert.ok(iPlanned < iSpecced && iSpecced < iIdeas && iIdeas < iClosed, "sections follow pipeline order")
+    assert.ok(html.includes("Planned (2)"), "planned count")
 
-    const personalSlice = html.slice(iPersonal, iCompany)
-    const iEpic1 = personalSlice.indexOf('data-parent="EPIC-1"')
-    const iNoParent = personalSlice.indexOf('data-parent=""')
-    assert.ok(iEpic1 !== -1 && iNoParent !== -1, "missing parent groups")
-    assert.ok(iEpic1 < iNoParent, "empty parent group must come last")
-
-    const epicSlice = personalSlice.slice(iEpic1, iNoParent)
-    const iAlpha = epicSlice.indexOf('data-repo="alpha-repo"')
-    const iDotagents = epicSlice.indexOf('data-repo="dotagents"')
-    assert.ok(iAlpha !== -1 && iDotagents !== -1, "missing repo groups in EPIC-1")
-    assert.ok(iAlpha < iDotagents, "repos must be sorted inside a parent")
-    assert.ok(epicSlice.includes("Alpha work"))
-    assert.ok(epicSlice.includes("work-index"))
+    const planned = html.slice(iPlanned, iSpecced)
+    assert.ok(planned.includes('data-id="dotagents/work-index"'))
+    assert.ok(planned.includes('data-id="aih/company-work"'))
+    assert.ok(html.slice(iSpecced, iIdeas).includes("Alpha work"))
+    assert.ok(html.slice(iIdeas, iClosed).includes('data-id="dotagents/loose-idea"'))
+    assert.ok(article(html, "dotagents/work-index").includes('data-plane="personal"'))
+    assert.ok(article(html, "aih/company-work").includes('data-plane="company"'))
 
     assert.ok(html.includes('id="filter-unproposed"'), "missing unproposed filter control")
     assert.match(html, /Unproposed/i)
@@ -328,12 +325,12 @@ test("serves one page grouped by plane, parent and repo with escaped titles, fil
       'data-outcome="shipped"',
       'data-outcome="parked"',
       'data-outcome="dropped"',
-      'data-action="reopen"',
       "Work &lt;index&gt; &amp; &quot;friends&quot;",
     ]) {
       assert.ok(workIndex.includes(expected), `missing ${expected} in item markup`)
     }
-    assert.ok(workIndex.includes("planned"))
+    assert.ok(!workIndex.includes('data-action="reopen"'), "Reopen only on closed rows")
+    assert.ok(workIndex.includes('data-state="planned"'))
 
     const looseIdea = article(html, "dotagents/loose-idea")
     assert.ok(looseIdea.includes('data-proposal="unproposed"'))

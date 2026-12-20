@@ -10,7 +10,7 @@ import { close as closeItem, reopen as reopenItem } from "./lifecycle.ts"
 import type { ArtifactDirRunner, Outcome } from "./lifecycle.ts"
 import { loadRoots } from "./roots.ts"
 import { expandHome, findRepos, isRealDir, isWorktreeAgents, scanRoots } from "./scan.ts"
-import type { Item, RootsConfig } from "./scan.ts"
+import type { Item, RootsConfig, State } from "./scan.ts"
 
 export const DEFAULT_PORT = 4317
 
@@ -40,9 +40,7 @@ export type WorkServer = {
   close(): Promise<void>
 }
 
-export type RepoGroup = { repo: string; items: Item[] }
-export type ParentGroup = { parent: string; repos: RepoGroup[] }
-export type PlaneGroup = { plane: string; parents: ParentGroup[] }
+export type Section = { key: string; label: string; collapsed: boolean; items: Item[] }
 
 export type CleanupReport = {
   file: string
@@ -96,60 +94,53 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;")
 }
 
-/** Plane (config order) -> parent/initiative -> repo, alphabetical within each level, no parent last. */
-export function groupItems(items: Item[], planeOrder: string[] = []): PlaneGroup[] {
-  const planes = new Map<string, Map<string, Map<string, Item[]>>>()
-  for (const item of items) {
-    let byParent = planes.get(item.plane)
-    if (!byParent) {
-      byParent = new Map()
-      planes.set(item.plane, byParent)
-    }
-    const parent = item.parent ?? ""
-    let byRepo = byParent.get(parent)
-    if (!byRepo) {
-      byRepo = new Map()
-      byParent.set(parent, byRepo)
-    }
-    let list = byRepo.get(item.repo)
-    if (!list) {
-      list = []
-      byRepo.set(item.repo, list)
-    }
-    list.push(item)
+const SECTIONS: Array<{ key: string; label: string; collapsed: boolean; states: State[] }> = [
+  { key: "building", label: "Building", collapsed: false, states: ["building"] },
+  { key: "built", label: "Built", collapsed: false, states: ["built"] },
+  { key: "planned", label: "Planned", collapsed: false, states: ["planned"] },
+  { key: "specced", label: "Specced", collapsed: false, states: ["specced"] },
+  { key: "ideas", label: "Ideas", collapsed: true, states: ["idea"] },
+  { key: "closed", label: "Closed", collapsed: true, states: ["parked", "dropped", "shipped"] },
+]
+
+const CLOSED_STATES = new Set<State>(["parked", "dropped", "shipped"])
+
+/**
+ * Pipeline order. Empty live sections are left out; ideas and closed are always
+ * present so their collapsed headers keep showing a count, even 0.
+ */
+export function groupByState(items: Item[]): Section[] {
+  const out: Section[] = []
+  for (const def of SECTIONS) {
+    const members = items
+      .filter((item) => def.states.includes(item.state))
+      .sort((a, b) =>
+        a.lastChange === b.lastChange
+          ? a.id.localeCompare(b.id)
+          : a.lastChange < b.lastChange
+            ? 1
+            : -1,
+      )
+    if (members.length === 0 && !def.collapsed) continue
+    out.push({ key: def.key, label: def.label, collapsed: def.collapsed, items: members })
   }
-  const planeKeys = [...planes.keys()].sort((a, b) => {
-    const ia = planeOrder.indexOf(a)
-    const ib = planeOrder.indexOf(b)
-    if (ia !== -1 || ib !== -1) {
-      if (ia === -1) return 1
-      if (ib === -1) return -1
-      return ia - ib
-    }
-    return a.localeCompare(b)
-  })
-  return planeKeys.map((plane) => {
-    const byParent = planes.get(plane)!
-    const parentKeys = [...byParent.keys()].sort((a, b) => {
-      if (a === "" && b !== "") return 1
-      if (b === "" && a !== "") return -1
-      return a.localeCompare(b)
-    })
-    return {
-      plane,
-      parents: parentKeys.map((parent) => {
-        const byRepo = byParent.get(parent)!
-        const repos = [...byRepo.keys()].sort((a, b) => a.localeCompare(b))
-        return {
-          parent,
-          repos: repos.map((repo) => ({
-            repo,
-            items: [...byRepo.get(repo)!].sort((a, b) => a.id.localeCompare(b.id)),
-          })),
-        }
-      }),
-    }
-  })
+  return out
+}
+
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+
+export function relativeAge(iso: string, now: number): string {
+  const then = Date.parse(iso)
+  if (Number.isNaN(then)) return "-"
+  const delta = now - then
+  if (delta < MINUTE_MS) return "now"
+  if (delta < HOUR_MS) return `${Math.floor(delta / MINUTE_MS)}m`
+  if (delta < DAY_MS) return `${Math.floor(delta / HOUR_MS)}h`
+  if (delta < 14 * DAY_MS) return `${Math.floor(delta / DAY_MS)}d`
+  if (delta < 365 * DAY_MS) return `${Math.floor(delta / (7 * DAY_MS))}w`
+  return `${Math.floor(delta / (365 * DAY_MS))}y`
 }
 
 function reportIds(value: unknown): string[] {
@@ -243,62 +234,70 @@ function renderCleanup(items: Item[], report: CleanupReport | null): string {
   return lines.join("\n")
 }
 
-function renderItem(item: Item): string {
-  const archived = item.state === "shipped" || item.state === "dropped"
+function renderSlices(slices: Item["slices"]): string {
+  if (slices.total === 0) return ""
+  const label = `${slices.done}/${slices.total}`
+  return `<span class="slices" title="${slices.done} of ${slices.total} slices done"><progress value="${slices.done}" max="${slices.total}"></progress><span>${label}</span></span>`
+}
+
+function renderItem(item: Item, now: number): string {
   const id = escapeHtml(item.id)
-  const actions: string[] = []
-  if (!archived) actions.push(closeButtons(id))
-  actions.push(reopenButton(id))
+  const actions = CLOSED_STATES.has(item.state) ? reopenButton(id) : closeButtons(id)
+  const search = [item.title, item.repo, item.ticket ?? ""].join(" ").toLowerCase()
+  const ticket = item.ticket ? `<span class="ticket">${escapeHtml(item.ticket)}</span>` : ""
+  // The Closed section mixes shipped and abandoned work; live sections name their state.
+  const stateTag = CLOSED_STATES.has(item.state) ? `<span class="tag state">${escapeHtml(item.state)}</span>` : ""
+  const pills = item.flags
+    .map((flag) => `<span class="pill flag-${escapeHtml(flag)}">${escapeHtml(flag)}</span>`)
+    .join("")
   const files = item.files
     .map((file) => `<li><code>${escapeHtml(file)}</code></li>`)
     .join("")
-  const flags = item.flags.length
-    ? `<span>flags ${escapeHtml(item.flags.join(", "))}</span>`
-    : ""
+  const lastChange = escapeHtml(item.lastChange)
   return [
-    `<article class="item" data-id="${id}" data-proposal="${escapeHtml(item.proposal ?? "")}" data-state="${escapeHtml(item.state)}">`,
-    `<h5>${escapeHtml(item.title)}</h5>`,
-    `<div class="meta">`,
-    `<span class="state">${escapeHtml(item.state)}</span>`,
-    `<span>slices ${item.slices.done}/${item.slices.total}</span>`,
-    `<span>ticket ${escapeHtml(item.ticket ?? "-")}</span>`,
-    `<span>parent ${escapeHtml(item.parent ?? "-")}</span>`,
-    `<span>proposal ${escapeHtml(item.proposal ?? "-")}</span>`,
-    `<span>last change ${escapeHtml(item.lastChange)}</span>`,
-    flags,
-    `</div>`,
+    `<article class="item" data-id="${id}" data-proposal="${escapeHtml(item.proposal ?? "")}" data-state="${escapeHtml(item.state)}" data-plane="${escapeHtml(item.plane)}" data-repo="${escapeHtml(item.repo)}" data-search="${escapeHtml(search)}">`,
+    `<span class="title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>`,
+    `<span class="tag repo">${escapeHtml(item.repo)}</span>`,
+    `<span class="tag plane">${escapeHtml(item.plane)}</span>`,
+    stateTag,
+    ticket,
+    renderSlices(item.slices),
+    pills,
+    `<time class="age" datetime="${lastChange}" title="${lastChange}">${relativeAge(item.lastChange, now)}</time>`,
+    `<div class="actions">${actions}</div>`,
+    `<details class="row-details" data-key="row:${id}">`,
+    `<summary title="Details"><span class="sr-only">Details</span></summary>`,
+    `<dl>`,
+    `<dt>parent</dt><dd>${escapeHtml(item.parent ?? "-")}</dd>`,
+    `<dt>proposal</dt><dd>${escapeHtml(item.proposal ?? "-")}</dd>`,
+    `<dt>id</dt><dd><code>${id}</code></dd>`,
+    `</dl>`,
     `<ul class="files">${files}</ul>`,
-    `<div class="actions">${actions.join("")}</div>`,
+    `</details>`,
     `</article>`,
+  ]
+    .filter((line) => line !== "")
+    .join("\n")
+}
+
+function renderSection(section: Section, now: number): string {
+  const open = section.collapsed ? "" : " open"
+  return [
+    `<details class="state-section" data-key="section:${escapeHtml(section.key)}"${open}>`,
+    `<summary>${escapeHtml(section.label)} (${section.items.length})</summary>`,
+    ...section.items.map((item) => renderItem(item, now)),
+    `</details>`,
   ].join("\n")
 }
 
 export function renderBody(
   items: Item[],
   report: CleanupReport | null,
-  planeOrder: string[],
+  now: number = Date.now(),
 ): string {
-  const groups = groupItems(items, planeOrder)
   const out: string[] = [renderCleanup(items, report)]
-  if (groups.length === 0) out.push(`<p class="empty">No work items.</p>`)
-  for (const plane of groups) {
-    out.push(`<section class="group-plane" data-plane="${escapeHtml(plane.plane)}">`)
-    out.push(`<h2>${escapeHtml(plane.plane)}</h2>`)
-    for (const parent of plane.parents) {
-      out.push(`<section class="group-parent" data-parent="${escapeHtml(parent.parent)}">`)
-      out.push(
-        `<h3>${parent.parent === "" ? "(no parent / initiative)" : escapeHtml(parent.parent)}</h3>`,
-      )
-      for (const repo of parent.repos) {
-        out.push(`<section class="group-repo" data-repo="${escapeHtml(repo.repo)}">`)
-        out.push(`<h4>${escapeHtml(repo.repo)}</h4>`)
-        for (const item of repo.items) out.push(renderItem(item))
-        out.push(`</section>`)
-      }
-      out.push(`</section>`)
-    }
-    out.push(`</section>`)
-  }
+  if (items.length === 0) out.push(`<p class="empty">No work items.</p>`)
+  for (const section of groupByState(items)) out.push(renderSection(section, now))
   return out.join("\n")
 }
 
@@ -629,7 +628,6 @@ export async function serve(options: ServeOptions = {}): Promise<WorkServer> {
   }
   const stateDir = options.stateDir ?? join(homedir(), ".local/share/work-index")
   const now = options.now ?? (() => Date.now())
-  const planeOrder = Object.keys(cfg)
   const tokensCss = readFileSync(fileURLToPath(new URL("./tokens.css", import.meta.url)), "utf8")
   const template = readFileSync(fileURLToPath(new URL("./page.html", import.meta.url)), "utf8")
     .replace("/*WORK_TOKENS*/", () => tokensCss)
@@ -642,9 +640,10 @@ export async function serve(options: ServeOptions = {}): Promise<WorkServer> {
   let actualPort = port
 
   function snapshot(): Snapshot {
-    const items = scanRoots(cfg, now())
+    const at = now()
+    const items = scanRoots(cfg, at)
     const report = latestCleanupReport(stateDir)
-    return { items, html: renderBody(items, report, planeOrder) }
+    return { items, html: renderBody(items, report, at) }
   }
 
   function writeSse(res: ServerResponse, event: string, data: unknown): void {
