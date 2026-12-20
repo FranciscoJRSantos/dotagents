@@ -630,7 +630,9 @@ export async function serve(options: ServeOptions = {}): Promise<WorkServer> {
   const stateDir = options.stateDir ?? join(homedir(), ".local/share/work-index")
   const now = options.now ?? (() => Date.now())
   const planeOrder = Object.keys(cfg)
+  const tokensCss = readFileSync(fileURLToPath(new URL("./tokens.css", import.meta.url)), "utf8")
   const template = readFileSync(fileURLToPath(new URL("./page.html", import.meta.url)), "utf8")
+    .replace("/*WORK_TOKENS*/", () => tokensCss)
 
   const sseClients = new Set<ServerResponse>()
   const watchers: FSWatcher[] = []

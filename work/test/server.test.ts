@@ -912,6 +912,29 @@ test("a new cleanup report in stateDir reaches an open SSE client", async () => 
   }
 })
 
+test("page inlines tokens, sets color mode, makes no external request", async () => {
+  const root = mkdtempSync(join(tmpdir(), "serve-"))
+  const repo = makeRepo(root, "dotagents")
+  put(repo, "artifacts", "item", { "decisions.md": "---\ntitle: Item\n---\n" })
+  const srv = await start({ personal: [root] })
+  try {
+    const page = await request(srv.url)
+    assert.equal(page.status, 200)
+    assert.match(page.body, /<html[^>]*\sdata-rl-color-mode="system"/)
+    assert.ok(page.body.includes("--colors-primary:"), "token block must be inlined")
+    assert.ok(page.body.includes("DS v0.3.2"), "tokens header comment must name the DS version")
+    assert.match(page.body, /:root\[data-rl-color-mode="dark"\]/)
+    assert.match(page.body, /@media \(prefers-color-scheme: dark\)\s*\{\s*:root\[data-rl-color-mode="system"\]/)
+    assert.ok(!page.body.includes("/*WORK_TOKENS*/"), "tokens placeholder must be replaced")
+    // The tokens header comment names the DS source URL; every other URL would be an external request.
+    const withoutComments = page.body.replace(/\/\*[\s\S]*?\*\//g, "")
+    assert.doesNotMatch(withoutComments, /https?:\/\//)
+    assert.doesNotMatch(page.body, /\bCanvas\b|GrayText|(?<!prefers-)color-scheme:/)
+  } finally {
+    await srv.close()
+  }
+})
+
 test("page script tag nonce matches the CSP header and changes per response", async () => {
   const root = mkdtempSync(join(tmpdir(), "serve-"))
   const repo = makeRepo(root, "dotagents")

@@ -1,0 +1,197 @@
+/*
+ * Redlight DS v0.3.2 design tokens.
+ * Source: https://weareredlight.github.io/redlight-ds/ (Style Guides: Colors, Typography,
+ * Spacing & Sizes, Dark Mode).
+ * Refresh: copy the values from those pages by hand and bump the version above; the page
+ * must stay free of external requests, so never link the DS stylesheet instead.
+ * The DS does not publish its dark values. The dark block below derives them by the DS rule:
+ * white becomes the dark surface, black the text colour, and each scale mirrors over its own
+ * range, base included (100<->900, 500<->base for primary/neutral; 100<->600 for
+ * success/danger, whose base sits mid-range and stays put). Exception: dark danger takes the
+ * light danger400 value because #D14343 on the dark surface misses 4.5:1 for small text.
+ * No font-family token: the page uses system-ui (decision D6), not the DS's Roboto.
+ */
+:root {
+  --colors-white: #FFFFFF;
+  --colors-black: #000000;
+
+  --colors-primary100: #EBF0FF;
+  --colors-primary200: #D6E0FF;
+  --colors-primary300: #ADC2FF;
+  --colors-primary400: #85A3FF;
+  --colors-primary500: #5C85FF;
+  --colors-primary: #3366FF;
+  --colors-primary600: #2952CC;
+  --colors-primary700: #1F3D99;
+  --colors-primary800: #142966;
+  --colors-primary900: #0A1433;
+
+  --colors-neutral100: #F4F4F7;
+  --colors-neutral200: #E9EAF0;
+  --colors-neutral300: #D2D5E0;
+  --colors-neutral400: #BCBFD1;
+  --colors-neutral500: #A5AAC1;
+  --colors-neutral: #8F95B2;
+  --colors-neutral600: #72778E;
+  --colors-neutral700: #56596B;
+  --colors-neutral800: #393C47;
+  --colors-neutral900: #1D1E24;
+
+  --colors-success100: #DCF2EA;
+  --colors-success200: #BAE5D4;
+  --colors-success300: #97D7BF;
+  --colors-success400: #75CAA9;
+  --colors-success: #52BD94;
+  --colors-success500: #429776;
+  --colors-success600: #317159;
+
+  --colors-danger100: #F6D9D9;
+  --colors-danger200: #EDB4B4;
+  --colors-danger300: #E38E8E;
+  --colors-danger400: #DA6969;
+  --colors-danger: #D14343;
+  --colors-danger500: #A73636;
+  --colors-danger600: #7D2828;
+
+  --colors-onPrimary: #FFFFFF;
+  --colors-onAccent: #FFFFFF;
+  --colors-onNeutral: #FFFFFF;
+  --colors-onSuccess: #FFFFFF;
+  --colors-onDanger: #FFFFFF;
+
+  --fontSizes-xxsm: 10px;
+  --fontSizes-xsm: 12px;
+  --fontSizes-sm: 14px;
+  --fontSizes-md: 16px;
+  --fontSizes-lg: 18px;
+  --fontSizes-xlg: 20px;
+  --fontSizes-xxlg: 24px;
+  --fontSizes-xxxlg: 32px;
+
+  --fontWeights-n: 400;
+  --fontWeights-md: 500;
+  --fontWeights-lg: 700;
+
+  --lineHeights-sm: 100%;
+  --lineHeights-md: 120%;
+  --lineHeights-lg: 140%;
+  --lineHeights-xlg: 150%;
+
+  --space-xxxsm: 4px;
+  --space-xxsm: 8px;
+  --space-xsm: 12px;
+  --space-sm: 14px;
+  --space-lg: 16px;
+  --space-xlg: 20px;
+  --space-xxlg: 24px;
+  --space-xxxlg: 32px;
+
+  --sizes-xxxsm: 4px;
+  --sizes-xxsm: 8px;
+  --sizes-xsm: 12px;
+  --sizes-sm: 14px;
+  --sizes-lg: 16px;
+  --sizes-xlg: 20px;
+  --sizes-xxlg: 24px;
+  --sizes-xxxlg: 32px;
+
+  --radii-xxsm: 2px;
+  --radii-xsm: 4px;
+  --radii-sm: 8px;
+  --radii-md: 12px;
+  --radii-lg: 14px;
+  --radii-xlg: 16px;
+  --radii-full: 9999px;
+
+  --shadows-mainShadow: 0px 4px 20px var(--colors-neutral200);
+  --shadows-cardShadow: 0px 2px 8px var(--colors-neutral200);
+}
+
+/* Keep the two dark blocks identical. */
+:root[data-rl-color-mode="dark"] {
+  --colors-white: #18181F;
+  --colors-black: #F4F4F6;
+
+  --colors-primary100: #0A1433;
+  --colors-primary200: #142966;
+  --colors-primary300: #1F3D99;
+  --colors-primary400: #2952CC;
+  --colors-primary500: #3366FF;
+  --colors-primary: #5C85FF;
+  --colors-primary600: #85A3FF;
+  --colors-primary700: #ADC2FF;
+  --colors-primary800: #D6E0FF;
+  --colors-primary900: #EBF0FF;
+
+  --colors-neutral100: #1D1E24;
+  --colors-neutral200: #393C47;
+  --colors-neutral300: #56596B;
+  --colors-neutral400: #72778E;
+  --colors-neutral500: #8F95B2;
+  --colors-neutral: #A5AAC1;
+  --colors-neutral600: #BCBFD1;
+  --colors-neutral700: #D2D5E0;
+  --colors-neutral800: #E9EAF0;
+  --colors-neutral900: #F4F4F7;
+
+  --colors-success100: #317159;
+  --colors-success200: #429776;
+  --colors-success300: #75CAA9;
+  --colors-success400: #97D7BF;
+  --colors-success: #52BD94;
+  --colors-success500: #BAE5D4;
+  --colors-success600: #DCF2EA;
+
+  --colors-danger100: #7D2828;
+  --colors-danger200: #A73636;
+  --colors-danger300: #DA6969;
+  --colors-danger400: #E38E8E;
+  --colors-danger: #DA6969;
+  --colors-danger500: #EDB4B4;
+  --colors-danger600: #F6D9D9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-rl-color-mode="system"] {
+    --colors-white: #18181F;
+    --colors-black: #F4F4F6;
+
+    --colors-primary100: #0A1433;
+    --colors-primary200: #142966;
+    --colors-primary300: #1F3D99;
+    --colors-primary400: #2952CC;
+    --colors-primary500: #3366FF;
+    --colors-primary: #5C85FF;
+    --colors-primary600: #85A3FF;
+    --colors-primary700: #ADC2FF;
+    --colors-primary800: #D6E0FF;
+    --colors-primary900: #EBF0FF;
+
+    --colors-neutral100: #1D1E24;
+    --colors-neutral200: #393C47;
+    --colors-neutral300: #56596B;
+    --colors-neutral400: #72778E;
+    --colors-neutral500: #8F95B2;
+    --colors-neutral: #A5AAC1;
+    --colors-neutral600: #BCBFD1;
+    --colors-neutral700: #D2D5E0;
+    --colors-neutral800: #E9EAF0;
+    --colors-neutral900: #F4F4F7;
+
+    --colors-success100: #317159;
+    --colors-success200: #429776;
+    --colors-success300: #75CAA9;
+    --colors-success400: #97D7BF;
+    --colors-success: #52BD94;
+    --colors-success500: #BAE5D4;
+    --colors-success600: #DCF2EA;
+
+    --colors-danger100: #7D2828;
+    --colors-danger200: #A73636;
+    --colors-danger300: #DA6969;
+    --colors-danger400: #E38E8E;
+    --colors-danger: #DA6969;
+    --colors-danger500: #EDB4B4;
+    --colors-danger600: #F6D9D9;
+  }
+}
