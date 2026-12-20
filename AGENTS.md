@@ -114,7 +114,8 @@ entries into the worktree, so every worktree shares one set of artifacts and one
 ## Work Index Plane Rule
 
 The work index is one live page for both planes, fed by the roots config tagged
-`personal` and `company` (D6). Any future agent-facing reader of the index returns
+`personal` and `company` (D6). The `work` CLI (including `work scan --json`) and the
+page are human-only: no skill or agent calls them, because they read both planes. Any future agent-facing reader of the index returns
 only items under the calling project's root, so company work never leaks into a
 personal session. No agent-facing access is implemented in the current plan; this
 rule binds every script or tool that ever adds it.
