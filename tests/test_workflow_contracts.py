@@ -130,7 +130,7 @@ ROUTING = {
     "slice-company": "claude-agent/sonnet#medium",
     "slice-personal": "opencode-go/glm-5.3-flash",
     "branch-company": "claude-agent/sonnet#high",
-    "branch-personal": "opencode-go/glm-5.4#high",
+    "branch-personal": "opencode-go/glm-5.3-flash#high",
     "fallback-company": "claude-agent/opus#high",
     "fallback-personal": "opencode-go/kimi-k3.1-pro",
 }
