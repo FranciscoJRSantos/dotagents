@@ -4,7 +4,9 @@
 Usage: handoff-session <handoff file> <focus...>
 
 Inside OpenCode ($OPENCODE_SESSION_ID set and found in the session DB), starts a
-new session in the background with the current session's agent and model. Its
+new session in the background with the current session's agent and model, in the
+coordinator project above the handoff's repo (a non-git ancestor with AGENTS.md),
+or in the repo when there is none; the prompt names the repo when they differ. Its
 first turn reads the handoff, summarises it and waits for the user's go, so it
 changes nothing on its own. Anywhere else, prints the line to paste into a new
 session. Prints NEXT_SESSION: <title> or MANUAL: <prompt>; always exits 0 once the
@@ -45,22 +47,55 @@ def repo_root():
     return Path(out.stdout.strip()) if out.returncode == 0 else Path.cwd()
 
 
+def owner_of(handoff):
+    """The directory whose .agents/ holds the handoff, or None."""
+    parts = handoff.parts
+    idx = [i for i, p in enumerate(parts) if p == ".agents"]
+    return Path(*parts[: idx[-1]]) if idx else None
+
+
+def coordinator_of(start):
+    """Nearest non-git ancestor (start included) with an AGENTS.md, below $HOME.
+
+    Sessions live in coordinator projects (dotme, AIH); a session opened inside a
+    repo recreates that repo's project in the Desktop sidebar.
+    """
+    home = Path.home().resolve()
+    for p in [start, *start.parents]:
+        if p == home or p == Path(p.anchor):
+            return None
+        if (p / "AGENTS.md").is_file() and not (p / ".git").exists():
+            return p
+    return None
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
-    handoff = Path(argv[0]).resolve()
+    # Unresolved, so a handoff reached through a worktree's .agents link names the worktree.
+    given = Path(argv[0]).absolute()
+    handoff = given.resolve()
     if not handoff.is_file():
         sys.exit(f"handoff-session: no such handoff: {argv[0]}")
     focus = " ".join(argv[1:]).strip()
-    root = repo_root().resolve()
+    owner = owner_of(given)
+    repo = owner if owner is not None and (owner / ".git").exists() else None
+    if owner is None:
+        top = repo_root()
+        repo = top if (top / ".git").exists() else None
+    coordinator = coordinator_of(owner or repo or Path.cwd())
+    root = (coordinator or repo or repo_root()).resolve()
     # The work folder's slug names the session; a standalone handoff uses the repo name.
     # Matched on path segments, since in a worktree the handoff resolves into the main checkout.
     parts = handoff.parts
     slugs = [parts[i + 2] for i in range(len(parts) - 3) if parts[i : i + 2] == (".agents", "artifacts")]
-    label = slugs[-1] if slugs else root.name
+    label = slugs[-1] if slugs else (repo or root).name
     title = f"{label}: {focus}"[:80]
+    where = ""
+    if coordinator and repo and repo.resolve() != coordinator.resolve():
+        where = f"The work is in the repo {repo}: run git, checks and skills there (workdir), not from this root. "
     prompt = (
-        f"Read {handoff}. Summarise where we are and the next step in a few lines, "
+        f"Read {handoff}. {where}Summarise where we are and the next step in a few lines, "
         "then wait for my go before changing anything."
     )
     session = current_session(os.environ.get("OPENCODE_SESSION_ID"))

@@ -33,6 +33,10 @@ can continue the work without re-reading this session.
 - Sync `.agents/STATE.md` without asking BECAUSE the user approved it every time (12 "Yes
   update the state" replies since September); the summary line still names the new
   position, so a wrong one is visible and easy to fix.
+- From a coordinator session (a non-git root such as dotme or AIH), run every step
+  with `workdir` set to the repo the work is in, or keep the coordinator when the
+  work spans repos BECAUSE each bash block is a fresh shell, and from the
+  coordinator `artifact-dir`, `git` and `STATE.md` silently resolve to the wrong place.
 - Open the next session with `handoff-session` and never pass `--auto` to it BECAUSE
   its first turn must only read and summarise; the user starts the work with "go".
 - Never duplicate content already in artifacts (.agents/artifacts/*), specs, plans,
@@ -157,6 +161,7 @@ TICKET=$(echo "$BRANCH" | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)
 ~/.agents/bin/fm set "$HANDOFF_MD" branch "$BRANCH"
 ~/.agents/bin/fm set "$HANDOFF_MD" ticket "$TICKET"
 ~/.agents/bin/fm set "$HANDOFF_MD" position "<position>"
+~/.agents/bin/fm set "$HANDOFF_MD" repo "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 echo "$HANDOFF_MD"
 ```
 
@@ -198,7 +203,8 @@ at the handoff file, e.g. `handoff written — <slug>/handoffs/<ts>.md; next ses
 ```
 
 Inside OpenCode it starts the next session in the background, with this session's
-agent and model, and prints `NEXT_SESSION: <title>`. Outside OpenCode, or when the
+agent and model, in the coordinator project above the repo (or the repo when it has
+no coordinator), tells it which repo to work in, and prints `NEXT_SESSION: <title>`. Outside OpenCode, or when the
 current session can't be identified, it prints `MANUAL: <prompt to paste>`.
 
 Reply with the handoff path, a 3-line summary, the new `position`, and either

@@ -607,6 +607,48 @@ def test_handoff_session_from_a_worktree_resolves_through_the_shared_agents(tmp_
     assert call["pwd"] == str(wt.resolve())
 
 
+def coordinator_with_repo(tmp_path):
+    coord = tmp_path / "coord"
+    coord.mkdir()
+    (coord / "AGENTS.md").write_text("# coordinator\n")
+    repo = git_repo(coord / "repo")
+    handoff = work(repo, "feat") / "handoffs" / "h.md"
+    handoff.parent.mkdir()
+    handoff.write_text("x")
+    return coord, repo, handoff
+
+
+@pytest.mark.parametrize("from_repo", [True, False])
+def test_handoff_session_opens_in_the_coordinator_and_names_the_repo(
+    tmp_path, from_repo
+):
+    coord, repo, handoff = coordinator_with_repo(tmp_path)
+    env = fake_opencode_env(tmp_path)
+    result = run_env(
+        "handoff-session", handoff, "next", cwd=repo if from_repo else coord, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    call = wait_for(tmp_path / "call.json")
+    assert call["cwd"] == call["pwd"] == str(coord.resolve())
+    assert f"The work is in the repo {repo}" in call["argv"][-1]
+    assert call["argv"][call["argv"].index("--title") + 1] == "feat: next"
+
+
+def test_handoff_session_standalone_coordinator_handoff_names_no_repo(tmp_path):
+    coord = tmp_path / "coord"
+    handoff = coord / ".agents/handoffs/h.md"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text("x")
+    (coord / "AGENTS.md").write_text("# coordinator\n")
+    env = fake_opencode_env(tmp_path)
+    result = run_env("handoff-session", handoff, "plan", cwd=coord, env=env)
+    assert result.returncode == 0, result.stderr
+    call = wait_for(tmp_path / "call.json")
+    assert call["pwd"] == str(coord.resolve())
+    assert "The work is in the repo" not in call["argv"][-1]
+    assert call["argv"][call["argv"].index("--title") + 1] == "coord: plan"
+
+
 def test_scripts_are_executable():
     for name in [
         "artifact-dir",
