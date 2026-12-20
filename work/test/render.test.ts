@@ -205,6 +205,7 @@ test("renderBody shows state sections as details with counts, open only for live
   assert.ok(section(html, "building").includes("Building (3)"))
   assert.ok(section(html, "closed").includes("Closed (3)"))
   assert.ok(section(html, "ideas").includes("Ideas (1)"))
+  assert.ok(section(html, "building").includes('<summary data-label="Building">Building (3)</summary>'), "label hook for the client recount")
   assert.ok(section(html, "closed").includes('data-id="r/k1"'))
   assert.ok(!section(html, "building").includes('data-id="r/k1"'))
   assert.ok(!html.includes("group-plane") && !html.includes("data-parent="), "no plane/parent nesting")

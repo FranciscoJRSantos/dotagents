@@ -73,13 +73,21 @@ button:focus-visible { outline: 2px solid var(--colors-primary); outline-offset:
 input[type="checkbox"] { accent-color: var(--colors-primary); }
 .empty { color: var(--colors-neutral600); font-style: italic; }
 [hidden] { display: none !important; }
-#content.only-unproposed .item:not([data-proposal="unproposed"]) { display: none; }
-#content.only-unproposed .state-section:not(:has(.item[data-proposal="unproposed"])) { display: none; }
+#plane-chips { display: inline-flex; gap: var(--space-xxxsm); }
+#plane-chips button { border-radius: var(--radii-full); }
+#plane-chips button[aria-pressed="true"] { background: var(--colors-primary); color: var(--colors-onPrimary);
+  border-color: var(--colors-primary); }
+#search { font: inherit; font-size: var(--fontSizes-xsm); min-width: 14rem;
+  padding: var(--space-xxxsm) var(--space-xsm); border: 1px solid var(--colors-neutral300);
+  border-radius: var(--radii-xsm); background: var(--colors-white); color: var(--colors-black); }
+#search:focus-visible { outline: 2px solid var(--colors-primary); outline-offset: 1px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Work index</h1>
+  <div id="plane-chips" role="group" aria-label="Plane"></div>
+  <input type="search" id="search" placeholder="Search title, repo, ticket" aria-label="Search work">
   <label><input type="checkbox" id="filter-unproposed"> Unproposed only</label>
   <a href="#cleanup" id="cleanup-link">Cleanup</a>
   <span id="status" role="status">connecting</span>
@@ -93,24 +101,200 @@ input[type="checkbox"] { accent-color: var(--colors-primary); }
   const token = tokenMeta ? tokenMeta.content : ""
   const content = document.getElementById("content")
   const filter = document.getElementById("filter-unproposed")
+  const search = document.getElementById("search")
+  const chipsEl = document.getElementById("plane-chips")
   const statusEl = document.getElementById("status")
+
+  const PLANE_ORDER = ["personal", "company"]
+
+  function planeOrder(planes) {
+    const rank = function (plane) {
+      const at = PLANE_ORDER.indexOf(plane)
+      return at === -1 ? PLANE_ORDER.length : at
+    }
+    return Array.from(new Set(planes.filter(Boolean))).sort(function (a, b) {
+      return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0)
+    })
+  }
+
+  function normalizeQuery(text) {
+    return String(text || "").trim().toLowerCase()
+  }
+
+  function rowVisible(row, f) {
+    if (f.plane !== "all" && row.plane !== f.plane) return false
+    if (f.query !== "" && row.search.indexOf(f.query) === -1) return false
+    if (f.unproposed && row.proposal !== "unproposed") return false
+    return true
+  }
+
+  function sectionView(rows, f) {
+    const visible = rows.map(function (row) { return rowVisible(row, f) })
+    const count = visible.filter(Boolean).length
+    const filtering = f.plane !== "all" || f.query !== "" || f.unproposed
+    return {
+      visible: visible,
+      count: count,
+      hidden: filtering && count === 0,
+      forceOpen: (f.query !== "" || f.unproposed) && count > 0,
+    }
+  }
+
+  function wantOpen(key, serverDefault, userOpen, forced) {
+    if (forced) return true
+    return userOpen.has(key) ? userOpen.get(key) : serverDefault
+  }
+
+  // Toggle events arrive in a later task, so a flag set while applying cannot
+  // tell them apart; comparing with the state the script last set can.
+  function recordToggle(userOpen, key, open, expected) {
+    if (open === expected) return false
+    userOpen.set(key, open)
+    return true
+  }
+
+  const MINUTE_MS = 60000
+  const HOUR_MS = 60 * MINUTE_MS
+  const DAY_MS = 24 * HOUR_MS
+
+  // Mirrors relativeAge in server.ts; page.test.ts checks both over one table.
+  function relativeAge(iso, now) {
+    const then = Date.parse(iso)
+    if (Number.isNaN(then)) return "-"
+    const delta = now - then
+    if (delta < MINUTE_MS) return "now"
+    if (delta < HOUR_MS) return Math.floor(delta / MINUTE_MS) + "m"
+    if (delta < DAY_MS) return Math.floor(delta / HOUR_MS) + "h"
+    if (delta < 14 * DAY_MS) return Math.floor(delta / DAY_MS) + "d"
+    if (delta < 365 * DAY_MS) return Math.floor(delta / (7 * DAY_MS)) + "w"
+    return Math.floor(delta / (365 * DAY_MS)) + "y"
+  }
+
+  const userOpen = new Map()
+  const serverOpen = new WeakMap()
+  const expectedOpen = new WeakMap()
+  let plane = "all"
+
+  window.WorkIndex = {
+    planeOrder: planeOrder,
+    normalizeQuery: normalizeQuery,
+    rowVisible: rowVisible,
+    sectionView: sectionView,
+    wantOpen: wantOpen,
+    recordToggle: recordToggle,
+    relativeAge: relativeAge,
+    userOpen: userOpen,
+  }
 
   function setStatus(text, isError) {
     statusEl.textContent = text
     statusEl.classList.toggle("error", Boolean(isError))
   }
 
-  function applyFilter() {
-    content.classList.toggle("only-unproposed", filter.checked)
+  function currentFilters() {
+    return { plane: plane, query: normalizeQuery(search.value), unproposed: filter.checked }
   }
 
-  // deferred: open <details> state resets on every swap, restored by data-key in the next slice (AC9)
+  function rowData(article) {
+    return {
+      plane: article.getAttribute("data-plane") || "",
+      search: article.getAttribute("data-search") || "",
+      proposal: article.getAttribute("data-proposal") || "",
+    }
+  }
+
+  function applyFilters() {
+    const f = currentFilters()
+    const forced = new Set()
+    content.querySelectorAll("details.state-section").forEach(function (section) {
+      const articles = section.querySelectorAll("article.item")
+      const view = sectionView(Array.from(articles, rowData), f)
+      articles.forEach(function (article, i) { article.hidden = !view.visible[i] })
+      section.hidden = view.hidden
+      const summary = section.querySelector("summary[data-label]")
+      if (summary) summary.textContent = summary.getAttribute("data-label") + " (" + view.count + ")"
+      if (view.forceOpen) forced.add(section)
+    })
+    content.querySelectorAll("details[data-key]").forEach(function (details) {
+      const want = wantOpen(details.getAttribute("data-key"), serverOpen.get(details), userOpen, forced.has(details))
+      expectedOpen.set(details, want)
+      if (details.open !== want) details.open = want
+    })
+  }
+
+  function chipLabel(name) {
+    return name === "all" ? "All" : name.charAt(0).toUpperCase() + name.slice(1)
+  }
+
+  function renderChips() {
+    const planes = planeOrder(Array.from(content.querySelectorAll("article.item"), function (article) {
+      return article.getAttribute("data-plane") || ""
+    }))
+    if (plane !== "all" && planes.indexOf(plane) === -1) plane = "all"
+    const names = ["all"].concat(planes)
+    const buttons = Array.from(chipsEl.querySelectorAll("button"))
+    const same = buttons.length === names.length && buttons.every(function (b, i) {
+      return b.getAttribute("data-plane") === names[i]
+    })
+    if (!same) {
+      chipsEl.replaceChildren.apply(chipsEl, names.map(function (name) {
+        const b = document.createElement("button")
+        b.setAttribute("type", "button")
+        b.setAttribute("data-plane", name)
+        b.textContent = chipLabel(name)
+        return b
+      }))
+    }
+    chipsEl.querySelectorAll("button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-plane") === plane))
+    })
+  }
+
+  function refreshAges() {
+    const now = Date.now()
+    content.querySelectorAll("time.age").forEach(function (el) {
+      el.textContent = relativeAge(el.getAttribute("datetime") || "", now)
+    })
+  }
+
   function setHtml(html) {
     if (typeof html === "string") content.innerHTML = html
-    applyFilter()
+    refreshAges()
+    content.querySelectorAll("details[data-key]").forEach(function (details) {
+      serverOpen.set(details, details.open)
+    })
+    renderChips()
+    applyFilters()
   }
 
-  filter.addEventListener("change", applyFilter)
+  content.addEventListener("toggle", function (ev) {
+    const details = ev.target
+    const key = details.getAttribute && details.getAttribute("data-key")
+    if (!key) return
+    if (recordToggle(userOpen, key, details.open, expectedOpen.get(details))) {
+      expectedOpen.set(details, details.open)
+    }
+  }, true)
+
+  chipsEl.addEventListener("click", function (ev) {
+    const chip = ev.target.closest("button[data-plane]")
+    if (!chip) return
+    plane = chip.getAttribute("data-plane")
+    renderChips()
+    applyFilters()
+  })
+
+  filter.addEventListener("change", applyFilters)
+  search.addEventListener("input", applyFilters)
+  search.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return
+    search.value = ""
+    applyFilters()
+  })
+
+  setHtml()
+  // The SSE heartbeat carries no data, so a pinned tab would otherwise keep its render-time ages.
+  if (typeof setInterval === "function") setInterval(refreshAges, MINUTE_MS)
 
   // A closed <details> target does not open itself on a fragment jump.
   function openCleanup() {

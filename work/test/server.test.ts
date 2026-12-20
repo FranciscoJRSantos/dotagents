@@ -314,7 +314,9 @@ test("serves one page grouped by state with escaped titles, filter and buttons",
 
     assert.ok(html.includes('id="filter-unproposed"'), "missing unproposed filter control")
     assert.match(html, /Unproposed/i)
-    assert.ok(html.includes("only-unproposed"), "missing unproposed filter style/logic")
+    assert.ok(html.includes("applyFilters"), "missing unproposed filter logic")
+    assert.ok(html.includes('<div id="plane-chips" role="group" aria-label="Plane">'), "missing plane chips")
+    assert.ok(html.includes('<input type="search" id="search"'), "missing search box")
     assert.ok(html.includes('id="cleanup"'), "missing cleanup section")
     assert.ok(html.includes('<a href="#cleanup" id="cleanup-link">Cleanup</a>'), "missing cleanup header link")
     assert.ok(html.indexOf('id="cleanup"') > iClosed, "cleanup sits after the state sections")

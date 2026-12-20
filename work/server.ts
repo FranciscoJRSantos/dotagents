@@ -307,7 +307,7 @@ function renderSection(section: Section, now: number): string {
   const open = section.collapsed ? "" : " open"
   return [
     `<details class="state-section" data-key="section:${escapeHtml(section.key)}"${open}>`,
-    `<summary>${escapeHtml(section.label)} (${section.items.length})</summary>`,
+    `<summary data-label="${escapeHtml(section.label)}">${escapeHtml(section.label)} (${section.items.length})</summary>`,
     ...section.items.map((item) => renderItem(item, now)),
     `</details>`,
   ].join("\n")
