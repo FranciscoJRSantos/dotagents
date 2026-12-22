@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Collect read-only facts for @reflect: memory stores, sessions across every OpenCode
-project, auto-dream runs, harness git activity.
+"""Collect read-only facts for @reflect: corrections the user typed, learned rules, and
+what is installed but unused, across every OpenCode project.
 
-Usage: python3 -I collect.py [--days N] [--repo PATH]
+Usage: python3 -I collect.py [--days N] [--unused-days N] [--repo PATH]
 
 Prints Markdown to stdout; writes nothing. The skill writes the note.
 """
 
 import argparse
 import datetime as dt
-import glob
 import json
 import os
 import re
@@ -20,95 +19,13 @@ from pathlib import Path
 
 OPENCODE_DB = "~/.local/share/opencode/opencode.db"
 
-STATUS_WORDS = re.compile(
-    r"\b(complete[ds]?|implemented|merged|cleared|done|status log)\b", re.I
+RULE_FILES = (
+    "~/.agents/conventions.md",
+    "~/dotme/.agents/conventions.md",
+    "~/dotme/*/.agents/conventions.md",
+    "~/Documents/projects/*/.agents/conventions.md",
+    "~/Documents/projects/*/*/.agents/conventions.md",
 )
-HARNESS_TYPES = {"feedback", "user"}
-INDEX_LINK = re.compile(r"\(([^)]+\.md)\)")
-
-
-def frontmatter(text):
-    if not text.startswith("---"):
-        return {}
-    end = text.find("\n---", 3)
-    if end < 0:
-        return {}
-    meta = {}
-    for line in text[3:end].splitlines():
-        m = re.match(r"\s*(name|description|type):\s*(.*)", line)
-        if m and m.group(1) not in meta:
-            meta[m.group(1)] = m.group(2).strip().strip('"').strip("'")
-    return meta
-
-
-def load_store(store_dir):
-    mem_dir = Path(store_dir)
-    entries = []
-    for f in sorted(mem_dir.glob("*.md")):
-        if f.name == "MEMORY.md":
-            continue
-        text = f.read_text(errors="replace")
-        meta = frontmatter(text)
-        stat = f.stat()
-        entries.append(
-            {
-                "path": f,
-                "name": f.name,
-                "mtime": dt.datetime.fromtimestamp(stat.st_mtime, dt.timezone.utc),
-                "lines": text.count("\n") + 1,
-                "meta": meta,
-                "text": text,
-            }
-        )
-    return entries
-
-
-def dream_state(state_dir):
-    p = Path(state_dir) / "extraction-state.json"
-    if not p.exists():
-        return None
-    try:
-        data = json.loads(p.read_text())
-    except ValueError:
-        return None
-    dream = data.get("autodream") or {}
-    last = dream.get("lastConsolidatedAt") or 0
-    return {
-        "last": dt.datetime.fromtimestamp(last / 1000, dt.timezone.utc)
-        if last
-        else None,
-        "sessions": len(dream.get("sessionsSince") or []),
-        "total_sessions": len(data.get("sessions") or {}),
-    }
-
-
-def scan_logs(log_root, cutoff):
-    runs, problems = [], []
-    for log in sorted(glob.glob(os.path.join(log_root, "*", "opencode-memory.log"))):
-        store = os.path.basename(os.path.dirname(log))
-        with open(log, errors="replace") as handle:
-            for line in handle:
-                stamp = line[:10]
-                try:
-                    when = dt.datetime.fromisoformat(stamp).replace(
-                        tzinfo=dt.timezone.utc
-                    )
-                except ValueError:
-                    continue
-                if when < cutoff:
-                    continue
-                if "Auto-dream" in line:
-                    runs.append((stamp, store, line.strip()[:220]))
-                elif "ERROR" in line or "WARN" in line:
-                    problems.append((stamp, store, line.strip()[:220]))
-    return runs, problems
-
-
-def cap(items, limit, fmt):
-    lines = [fmt(x) for x in items[:limit]]
-    if len(items) > limit:
-        lines.append(f"- ... and {len(items) - limit} more")
-    return lines
 
 
 CORRECTION = re.compile(
@@ -214,12 +131,78 @@ def print_sessions(facts):
     )
     if not corrections:
         print("- none")
-    for when, proj, title, text in corrections[-25:]:
+    for when, proj, title, text in corrections[-60:]:
         line = " ".join(text.split())[:160]
         print(
             f'- {when.strftime("%Y-%m-%d")} {os.path.basename(str(proj))} "{title}": {line}'
         )
     print("")
+
+
+def learned_rules(patterns=RULE_FILES):
+    """{file: [rule, ...]} from each `## Learned` section; linked copies count once."""
+    found, seen = {}, set()
+    for pattern in patterns:
+        path = Path(pattern).expanduser()
+        base = Path(path.anchor)
+        for f in sorted(base.glob(str(path.relative_to(base)))):
+            real = f.resolve()
+            if real in seen:
+                continue
+            seen.add(real)
+            rules, inside = [], False
+            for line in real.read_text(errors="replace").splitlines():
+                if line.startswith("## "):
+                    inside = line.startswith("## Learned")
+                elif inside and line.startswith("- "):
+                    rules.append(line[2:].strip())
+            if rules:
+                found[str(f)] = rules
+    return found
+
+
+def usage(db_path, cutoff, skills, servers):
+    """Sessions that used each skill (tool call or a typed @name) and each MCP server."""
+    path = Path(db_path).expanduser()
+    if not path.exists():
+        return None
+    since = int(cutoff.timestamp() * 1000)
+    used = {("skill", s): set() for s in skills} | {("mcp", s): set() for s in servers}
+    typed = re.compile(r"(?<![\w`])[@/]([a-z][a-z-]+)\b")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        for sid, name, data in conn.execute(
+            """
+            select session_id, json_extract(data, '$.name'), json_extract(data, '$.state.input')
+            from session_part where type = 'tool' and time_created >= ?
+            """,
+            (since,),
+        ):
+            name, data = name or "", data or ""
+            if name == "skill":
+                try:
+                    used.get(("skill", json.loads(data).get("id")), set()).add(sid)
+                except ValueError:
+                    pass
+            for s in servers:
+                if name.startswith(f"{s}_") or (
+                    name.endswith("execute")
+                    and re.search(rf"tools(\.{re.escape(s)}\b|\[\\*[\"']{re.escape(s)}\\*[\"'])", data)
+                ):
+                    used["mcp", s].add(sid)
+        for sid, text in conn.execute(
+            """
+            select m.session_id, json_extract(m.data, '$.text')
+            from session_message m join session_v2 s on s.id = m.session_id
+            where m.type = 'user' and s.parent_id is null and m.time_created >= ?
+            """,
+            (since,),
+        ):
+            for s in typed.findall((text or "")[:400]):
+                used.get(("skill", s), set()).add(sid)
+    finally:
+        conn.close()
+    return {key: len(sids) for key, sids in used.items()}
 
 
 def find_repo(start):
@@ -235,198 +218,56 @@ def find_repo(start):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--days", type=int, default=31)
+    ap.add_argument("--unused-days", type=int, default=90)
     ap.add_argument("--repo", default=None)
     ap.add_argument("--print-repo", action="store_true")
     args = ap.parse_args()
 
-    here = Path(__file__).resolve()
-    repo = Path(args.repo).expanduser().resolve() if args.repo else find_repo(here)
+    repo = Path(args.repo).expanduser().resolve() if args.repo else find_repo(Path(__file__).resolve())
     if repo is None:
-        print(
-            "collect.py: harness repo not found from skill path; pass --repo",
-            file=sys.stderr,
-        )
+        print("collect.py: harness repo not found from skill path; pass --repo", file=sys.stderr)
         return 2
     if args.print_repo:
         print(repo)
         return 0
-    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
-    projects = claude / "projects"
-    state_root = claude / "opencode-memory"
     now = dt.datetime.now(dt.timezone.utc)
-    cutoff = now - dt.timedelta(days=args.days)
-    today = now.strftime("%Y-%m-%d")
 
-    stores = {}
-    for mem_dir in sorted(projects.glob("*/memory")):
-        key = mem_dir.parent.name
-        entries = load_store(mem_dir)
-        stores[key] = {"entries": entries, "state": dream_state(state_root / key)}
-
-    print(f"# Reflect collect {today} (window {args.days} days)")
+    print(f"# Reflect collect {now:%Y-%m-%d} (window {args.days} days)")
     print(f"Repo: {repo}")
-    print(f"Memories: {projects}/<store>/memory/<file>")
-    print(f"Logs: {state_root}/<store>/opencode-memory.log")
+    print("")
+    print_sessions(session_facts(OPENCODE_DB, now - dt.timedelta(days=args.days)))
+
+    rules = learned_rules()
+    print(f"## Learned rules ({sum(map(len, rules.values()))} in {len(rules)} files)")
+    for path, lines in rules.items():
+        print(f"### {path}")
+        for line in lines:
+            print(f"- {line[:200]}")
     print("")
 
-    print("## Stores")
-    ranked = sorted(stores.items(), key=lambda kv: (-len(kv[1]["entries"]), kv[0]))
-    print(
-        "| Store | Memories | Last change | Dream last | Sessions since dream | Sessions tracked |"
+    config = Path("~/.config/opencode/opencode.json").expanduser()
+    try:
+        servers = sorted(json.loads(config.read_text()).get("mcp", {}).get("servers", {}))
+    except (OSError, ValueError):
+        servers = []
+    skills = sorted(p.parent.name for p in (repo / "skills").glob("*/SKILL.md"))
+    counts = usage(OPENCODE_DB, now - dt.timedelta(days=args.unused_days), skills, servers)
+    print(f"## Sessions using each skill and MCP server (last {args.unused_days} days)")
+    if counts is None:
+        print("- OpenCode DB not found")
+    for (kind, name), n in sorted((counts or {}).items(), key=lambda kv: kv[1]):
+        print(f"- {kind} {name}: {n}")
+    print("")
+
+    print("## Harness commits")
+    log = subprocess.run(
+        ["git", "-C", str(repo), "log", f"--since={args.days} days ago", "--pretty=- %h %ad %s", "--date=short", "-n", "30"],
+        capture_output=True,
+        text=True,
     )
-    print("|---|---|---|---|---|---|")
-    for key, store in ranked[:12]:
-        entries = store["entries"]
-        last_change = max((e["mtime"] for e in entries), default=None)
-        state = store["state"]
-        dream = (
-            state["last"].strftime("%Y-%m-%d") if state and state["last"] else "never"
-        )
-        print(
-            "| {} | {} | {} | {} | {} | {} |".format(
-                key,
-                len(entries),
-                last_change.strftime("%Y-%m-%d") if last_change else "-",
-                dream,
-                state["sessions"] if state else "-",
-                state["total_sessions"] if state else "-",
-            )
-        )
-    rest = ranked[12:]
-    if rest:
-        print(
-            f"- {len(rest)} more stores with {sum(len(s['entries']) for _, s in rest)} memories"
-        )
-    total = sum(len(s["entries"]) for s in stores.values())
-    print(f"Total: {total} memories across {len(stores)} stores")
-    print("")
-
-    print("## Recent memories")
-    recent = []
-    for key, store in stores.items():
-        harness_store = key.endswith("-dotagents")
-        for e in store["entries"]:
-            if e["mtime"] < cutoff:
-                continue
-            if harness_store or e["meta"].get("type") in HARNESS_TYPES:
-                recent.append((e["mtime"], key, e))
-    recent.sort(key=lambda r: r[0], reverse=True)
-    if not recent:
-        print("- none")
-    for when, key, e in recent[:40]:
-        meta = e["meta"]
-        kind = meta.get("type", "?")
-        desc = meta.get("description", "(no frontmatter description)")
-        print(f"- {when.strftime('%Y-%m-%d')} {key}/{e['name']} [{kind}] {desc[:120]}")
-    if len(recent) > 40:
-        print(f"- ... and {len(recent) - 40} more")
-    print("")
-
-    print("## Hygiene candidates")
-    for key, store in stores.items():
-        entries = store["entries"]
-        mem_dir = projects / key / "memory"
-        index = mem_dir / "MEMORY.md"
-        idx_text = index.read_text(errors="replace") if index.exists() else ""
-        listed = set(INDEX_LINK.findall(idx_text))
-        files = {e["name"] for e in entries}
-        unindexed = sorted(files - listed)
-        orphans = sorted(name for name in listed if name not in files)
-        oversized = sorted(
-            (e for e in entries if e["lines"] > 40), key=lambda e: -e["lines"]
-        )
-        no_meta = [
-            e["name"]
-            for e in entries
-            if not e["meta"].get("description") or not e["meta"].get("type")
-        ]
-        status_shaped = [
-            e["name"]
-            for e in entries
-            if STATUS_WORDS.search(e["meta"].get("description", ""))
-        ]
-        idx_lines = len(idx_text.splitlines())
-        issues = []
-        if idx_lines > 200:
-            issues.append(
-                f"MEMORY.md has {idx_lines} lines (>200, tail truncated by harness)"
-            )
-        if unindexed:
-            issues.append(f"{len(unindexed)} unindexed: " + ", ".join(unindexed[:5]))
-        if orphans:
-            issues.append(
-                f"{len(orphans)} orphan index links: " + ", ".join(orphans[:5])
-            )
-        if oversized:
-            issues.append(
-                f"{len(oversized)} oversized (>40 lines): "
-                + ", ".join(f"{e['name']}({e['lines']})" for e in oversized[:5])
-            )
-        if no_meta:
-            issues.append(
-                f"{len(no_meta)} missing frontmatter description/type: "
-                + ", ".join(no_meta[:5])
-            )
-        if status_shaped:
-            issues.append(
-                f"{len(status_shaped)} status-shaped descriptions: "
-                + ", ".join(status_shaped[:5])
-            )
-        if issues:
-            print(f"- {key}: " + "; ".join(issues))
-    print("")
-
-    print_sessions(session_facts(OPENCODE_DB, cutoff))
-
-    print("## Dreams")
-    runs, problems = scan_logs(state_root, cutoff)
-    runs.sort(key=lambda r: r[0])
-    problems.sort(key=lambda r: r[0])
-    if not runs:
-        print("- no auto-dream runs in window")
-    for stamp, store, line in runs[-20:]:
-        print(f"- {stamp} {store}: {line[24:]}")
-    print("")
-    print("## Plugin warnings/errors")
-    if not problems:
-        print("- none")
-    for stamp, store, line in problems[-20:]:
-        print(f"- {stamp} {store}: {line[24:]}")
-
-    print("")
-    print("## Harness activity")
-    if (repo / ".git").exists():
-        try:
-            out = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(repo),
-                    "log",
-                    f"--since={args.days} days ago",
-                    "--pretty=format:- %h %ad %s",
-                    "--date=short",
-                    "-n",
-                    "30",
-                ],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-            print(out or "- no commits in window")
-        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-            print(f"- git log failed: {exc}")
-    else:
-        print(f"- {repo} is not a git repo")
-    surfaces = [repo / "skills", repo / "agents", repo / "global" / "AGENTS.md"]
-    print("- Harness surfaces: " + ", ".join(str(p) for p in surfaces if p.exists()))
-    cfg = Path("~/.config/opencode/opencode.json").expanduser()
-    print(f"- OpenCode config: {cfg}" if cfg.exists() else "- OpenCode config: missing")
-    print("")
-    print("## Collection notes")
-    missing = [str(p) for p in (projects, state_root) if not p.exists()]
-    print("- missing: " + ", ".join(missing) if missing else "- all sources present")
+    print(log.stdout.strip() or "- none")
+    return 0
 
 
 if __name__ == "__main__":

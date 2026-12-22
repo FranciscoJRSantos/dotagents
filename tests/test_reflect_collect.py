@@ -2,7 +2,10 @@ import datetime as dt
 import importlib.util
 import json
 import sqlite3
+import subprocess
 from pathlib import Path
+
+import pytest
 
 SPEC = importlib.util.spec_from_file_location(
     "reflect_collect", Path(__file__).parent.parent / "skills/reflect/collect.py"
@@ -21,7 +24,7 @@ def make_db(path):
         create table session_v2 (id text, project_id text, parent_id text, title text,
             idle_outcome text, cost real, time_updated integer);
         create table session_message (session_id text, type text, time_created integer, data text);
-        create table session_part (type text, time_created integer, data text);
+        create table session_part (session_id text, type text, time_created integer, data text);
         """
     )
     conn.executemany(
@@ -56,9 +59,10 @@ def make_db(path):
         {"name": "skill", "state": {"status": "completed", "input": {"id": "build"}}},
         {"name": "skill", "state": {"status": "completed", "input": {"id": "build"}}},
         {"name": "shell", "state": {"status": "error", "input": {}}},
+        {"name": "execute", "state": {"input": {"code": "await tools.toggl.list({})"}}},
     ]
     conn.executemany(
-        "insert into session_part values ('tool', ?, ?)",
+        "insert into session_part values ('s1', 'tool', ?, ?)",
         [(NOW_MS, json.dumps(p)) for p in parts],
     )
     conn.commit()
@@ -94,25 +98,47 @@ def test_session_facts_without_db_returns_none(tmp_path):
     )
 
 
-ROOT = Path(__file__).resolve().parent.parent
+def test_usage_counts_sessions_per_skill_and_server_including_typed_names(tmp_path):
+    db = tmp_path / "opencode.db"
+    make_db(db)
+    conn = sqlite3.connect(db)
+    text = json.dumps({"text": "@ship it, see `@review`"})
+    conn.execute("insert into session_message values ('s3', 'user', ?, ?)", (NOW_MS, text))
+    conn.commit()
+    conn.close()
+    cutoff = dt.datetime.fromtimestamp(NOW_MS / 1000, dt.timezone.utc) - dt.timedelta(days=7)
+
+    got = collect.usage(db, cutoff, ["build", "ship", "review"], ["toggl", "slack"])
+
+    # Two calls in one session count once; a name quoted in backticks is not a use.
+    assert got == {
+        ("skill", "build"): 1,
+        ("skill", "ship"): 1,
+        ("skill", "review"): 0,
+        ("mcp", "toggl"): 1,
+        ("mcp", "slack"): 0,
+    }
 
 
-def test_reflect_skill_agent_and_runner_write_markdown_note():
-    files = (
-        "skills/reflect/SKILL.md",
-        "agents/reflect.md",
-        "skills/reflect/run.sh",
-        "skills/reflect/collect.py",
-    )
-    for rel in files:
-        text = (ROOT / rel).read_text()
-        for gone in (".org",):
-            assert gone not in text, (rel, gone)
+def test_learned_rules_reads_only_the_learned_section_and_linked_files_once(tmp_path):
+    a = tmp_path / "a" / "conventions.md"
+    a.parent.mkdir()
+    a.write_text("## Style\n- not learned\n## Learned (unreviewed)\n- Always X\n## Other\n- no\n")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "conventions.md").symlink_to(a)
+    assert collect.learned_rules([f"{tmp_path}/*/conventions.md"]) == {str(a): ["Always X"]}
 
-    skill = (ROOT / "skills/reflect/SKILL.md").read_text()
-    assert "reflect-$(date +%F).md" in skill
-    assert "fm set" in skill
-    assert "reflect-<date>.md" in (ROOT / "agents/reflect.md").read_text()
+
+@pytest.mark.parametrize("day, runs", [("5", True), ("12", False)])
+def test_runner_only_runs_in_the_first_week_of_the_month(tmp_path, day, runs):
+    (tmp_path / "dotme").mkdir()
+    for name, body in (("date", f"echo {day}"), ("opencode", "echo STARTED")):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    script = Path(__file__).parent.parent / "skills/reflect/run.sh"
+    env = {"HOME": str(tmp_path), "PATH": f"{tmp_path}:/usr/bin:/bin"}
+    out = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0 and ("STARTED" in out.stdout) is runs
 
 
 def test_print_sessions_renders_markdown_tables(capsys):

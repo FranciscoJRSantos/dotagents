@@ -57,7 +57,7 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |
 | `@reporting`    | `@reporting <assessment\|status\|decision\|architecture>` | Build a structured report; publish to Confluence after preview + PHI scan + confirm |
 | `@standup`      | `@standup [YYYY-MM-DD]`               | Standup brief + review queue from Jira, GitLab and sessions (read-only)   |
-| `@reflect`      | `@reflect [days]`                     | Weekly memory hygiene + evidence-backed harness proposals (read-only)     |
+| `@reflect`      | `@reflect [days]`                     | Monthly: at most three proposals from repeated corrections, learned rules and unused tools |
 
 ---
 
@@ -72,7 +72,7 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 | `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.md`    | subagent |
 | `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.md` with confidence | subagent |
 | `standup`             | 07:00 weekday `opencode run` session            | Unattended `@standup` on `llamared/qwen4-35b-a3b`           | subagent |
-| `reflect`             | 08:00 Monday `opencode run` session             | Unattended `@reflect` on `llamared/qwen4-35b-a3b`          | subagent |
+| `reflect`             | 08:00 first Monday, `opencode run`               | Unattended `@reflect` on `llamared/qwen4-35b-a3b`          | subagent |
 
 ---
 
