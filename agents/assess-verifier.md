@@ -4,8 +4,7 @@ description: >
   claims against the code". Sees only each claim and its evidence, reads the cited
   code, and writes verification.md with a confidence and verdict per finding.
   Writes only under .agents/**; returns a short summary.
-# Fallback if company policy forbids sending code to opencode-go: claude-agent/haiku#medium
-model: opencode-go/glm-5.3-flash
+model: claude-agent/sonnet#medium
 mode: subagent
 permissions:
   - action: edit

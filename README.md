@@ -86,7 +86,7 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 
 | Agent                 | Trigger                                         | Purpose                                                     | Mode     |
 |-----------------------|-------------------------------------------------|-------------------------------------------------------------|----------|
-| `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | all      |
+| `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | subagent |
 | `slice-builder`       | `@build`                                        | Implements one slice test-first; commits on `@build`'s word | subagent |
 | `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.md`    | subagent |
 | `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.md` with confidence | subagent |

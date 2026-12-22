@@ -7,6 +7,7 @@ description: >
   agent", "build a slash command", "@create-skill", or wants to author a new workflow
   extension for this repo.
   Entry point: @create-skill [skill|agent] [name]
+disable-model-invocation: true
 ---
 
 # Create-Skill Skill

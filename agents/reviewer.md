@@ -5,12 +5,11 @@ description: >
   code review task. Detects mode automatically: with an MR number uses glab
   (PR review), otherwise reviews the branch or a slice from the merge base,
   including the working tree and untracked files. Returns structured findings
-  as a ranked list with a GATE verdict. Tab-switchable as primary agent for
-  sustained review sessions.
+  as a ranked list with a GATE verdict.
 # Company-safe default: callers pin the model per pass (global AGENTS.md → Model routing);
 # personal-plane callers must pin an opencode-go model, or personal work spends company quota.
 model: claude-agent/sonnet
-mode: all
+mode: subagent
 permissions:
   - action: edit
     resource: "*"

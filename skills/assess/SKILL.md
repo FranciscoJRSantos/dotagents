@@ -7,6 +7,7 @@ description: >
   assessment", "tech lead review", "survey the repos", "find tech debt across repos",
   "@assess triage" or "@assess agreed".
   Entry point: @assess [system] | @assess triage | @assess agreed
+disable-model-invocation: true
 ---
 
 # Assess Skill
