@@ -40,10 +40,10 @@
 - Always sign off commit bodies with `Co-Authored-By: AI Assistant` BECAUSE that is the established attribution trailer for AI-assisted work.
 
 ## Agent Artifacts
-- Always keep work-scoped artifacts in `.agents/artifacts/<slug>/` and let `@ship` move the folder to `.agents/archive/<slug>/` BECAUSE the folder *is* the work, so extras archive with it.
+- Always keep work-scoped artifacts in the project's top folder, `.agents/artifacts/<slug>/`: at most `decisions.md`, `board.md` and `review.md`. `@ship` archives the folder after the merge BECAUSE the folder *is* the work.
 - Always put standalone documents (business cases, reports, notes) in `.agents/notes/` BECAUSE they are not tied to a piece of work and must not archiving-travel with one.
 - Always write artifacts as Markdown with YAML frontmatter BECAUSE the reading surface is OpenCode Desktop and Jira, Confluence and MRs take Markdown.
-- Always keep repo-wide state in `.agents/STATE.md`, and handoffs in the work folder's `handoffs/` directory (or `.agents/handoffs/` when there is no active work) BECAUSE location is the state.
+- Never create `STATE.md`, `plan.md` or handoff files BECAUSE the board holds the state and `@handoff` puts everything in the next session's prompt.
 
 ## Self-correction
 - If a codemap, artifact, or convention you rely on is stale, update it before finishing the task.
