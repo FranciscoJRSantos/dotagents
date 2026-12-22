@@ -104,11 +104,14 @@ def test_usage_counts_sessions_per_skill_and_server_including_typed_names(tmp_pa
     conn = sqlite3.connect(db)
     text = json.dumps({"text": "@ship it, see `@review`"})
     conn.execute("insert into session_message values ('s3', 'user', ?, ?)", (NOW_MS, text))
+    # Older sessions keep their tool calls inside the assistant message.
+    old = {"content": [{"type": "tool", "name": "wandb_query", "state": {"input": {}}}]}
+    conn.execute("insert into session_message values ('s2', 'assistant', ?, ?)", (NOW_MS, json.dumps(old)))
     conn.commit()
     conn.close()
     cutoff = dt.datetime.fromtimestamp(NOW_MS / 1000, dt.timezone.utc) - dt.timedelta(days=7)
 
-    got = collect.usage(db, cutoff, ["build", "ship", "review"], ["toggl", "slack"])
+    got = collect.usage(db, cutoff, ["build", "ship", "review"], ["toggl", "slack", "wandb"])
 
     # Two calls in one session count once; a name quoted in backticks is not a use.
     assert got == {
@@ -117,6 +120,7 @@ def test_usage_counts_sessions_per_skill_and_server_including_typed_names(tmp_pa
         ("skill", "review"): 0,
         ("mcp", "toggl"): 1,
         ("mcp", "slack"): 0,
+        ("mcp", "wandb"): 1,
     }
 
 

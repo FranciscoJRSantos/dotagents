@@ -171,13 +171,20 @@ def usage(db_path, cutoff, skills, servers):
     typed = re.compile(r"(?<![\w`])[@/]([a-z][a-z-]+)\b")
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        for sid, name, data in conn.execute(
+        # Newer tool calls are rows of their own; older ones sit inside the assistant message.
+        calls = conn.execute(
             """
             select session_id, json_extract(data, '$.name'), json_extract(data, '$.state.input')
             from session_part where type = 'tool' and time_created >= ?
+            union all
+            select m.session_id, json_extract(c.value, '$.name'), json_extract(c.value, '$.state.input')
+            from session_message m, json_each(m.data, '$.content') c
+            where m.type = 'assistant' and m.time_created >= ?
+              and json_extract(c.value, '$.type') = 'tool'
             """,
-            (since,),
-        ):
+            (since, since),
+        )
+        for sid, name, data in calls:
             name, data = name or "", data or ""
             if name == "skill":
                 try:

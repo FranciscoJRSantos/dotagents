@@ -43,7 +43,9 @@ the lines about `reflect` in `~/.agents/todo.md` and answer them under **Asked f
    rule.
 2. **Learned rules.** One that applies in several repos belongs in that project's
    `AGENTS.md`, or in the global one. One that is outdated, contradicted or a duplicate
-   should go.
+   should go. Read each copy
+   in full before calling it a duplicate: a rule about release branches is not a copy of
+   the one about commit subjects.
 3. **Unused things.** Skills and MCP servers with no session in 90 days, unless they are
    kept on purpose for rare work (`assess`, `create-skill`).
 
