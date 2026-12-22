@@ -33,6 +33,7 @@
 ## Execution Rules
 - **Analysis Paralysis Guard:** After 5+ consecutive read/grep/glob calls with no write/edit/bash action, stop and state in one sentence what's blocking you, then either write code or ask the user for the missing information.
 - **Deferral Convention:** Mark deliberate shortcuts with `deferred:` comments in code — format: `# deferred: <ceiling>, <upgrade path>`. Example: `# deferred: global lock, per-account locks if throughput matters`.
+- For long jobs, use the shell tool with `background: true`; to wait on a log, run `until grep -m1 -E 'DONE|FAILED|Traceback' run.log; do sleep 5; done` the same way BECAUSE `tail -f | grep` can hang after the match.
 - Edit skills and agents only in their source repository, never in the deployed locations BECAUSE the next deploy overwrites anything changed outside the repo.
 
 ## Commit Messages

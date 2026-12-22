@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # gen-stow.sh — Regenerate the stow/ packages from the repo sources.
 #
-# Each package is a tree of relative symlinks into skills/, agents/, plugins/,
+# Each package is a tree of relative symlinks into skills/, agents/,
 # bin/, config/ and global/, so `stow` links ~/.config/opencode and ~/.agents
 # straight at the repo and edits take effect in place. The packages
 # are wiped and rebuilt on every run, so a deleted skill or agent drops out of
 # stow/ and the next `stow -R` removes its live link.
 #
-#   stow/opencode     ~/.config/opencode/{skills,agents,plugins,opencode.json,AGENTS.md}
-#   stow/agents-home  ~/.agents/{bin,partials,work}
+#   stow/opencode     ~/.config/opencode/{skills,agents,opencode.json,AGENTS.md}
+#   stow/agents-home  ~/.agents/{bin,partials}
 #
 # Usage: gen-stow.sh   (run from the repo root; `make link` does)
 set -euo pipefail
@@ -37,12 +37,6 @@ for f in "$ROOT"/agents/*.md; do
   link opencode/.config/opencode/agents "$n" "agents/$n"
 done
 
-for d in "$ROOT"/plugins/*/; do
-  [ -e "$d" ] || continue
-  n="$(basename "$d")"
-  link opencode/.config/opencode/plugins "$n" "plugins/$n"
-done
-
 # Harness configuration lives in config/ and is stowed like everything else.
 link opencode/.config/opencode opencode.json config/opencode/opencode.json
 
@@ -57,7 +51,5 @@ for f in "$ROOT"/bin/*; do
   link agents-home/.agents/bin "$(basename "$f")" "bin/$(basename "$f")"
 done
 link agents-home/.agents partials agents/partials
-# The work-index CLI (bin/work) resolves its TS modules next to itself under ~/.agents/work.
-link agents-home/.agents work work
 
 echo "stow packages generated in $STOW_DIR"

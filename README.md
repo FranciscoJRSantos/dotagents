@@ -25,11 +25,11 @@ places that matter, then shows its findings. Work is kept in Markdown files unde
 
 ```bash
 git clone <repo>
-make link   # stow skills, agents, plugins, bin/ and harness config into OpenCode and ~/.agents
+make link   # stow skills, agents, bin/ and harness config into OpenCode and ~/.agents
 ```
 
 `make link` regenerates the `stow/` packages (relative symlinks into the repo
-sources) and runs `stow --no-folding -R`. Nothing is copied: edits to a skill, agent, plugin
+sources) and runs `stow --no-folding -R`. Nothing is copied: edits to a skill, agent
 or script take effect in place, so there is no deploy step and no drift. Only the
 entries stow owns are touched; anything else at the destination (e.g.
 plugin skills, hand-made agents) is left alone.
@@ -132,7 +132,7 @@ OpenCode picks it up and edits apply without a second step.
 
 | Command             | What it does                                                                                   |
 |---------------------|------------------------------------------------------------------------------------------------|
-| `make link`         | Regenerate `stow/`, stow skills + agents + plugins + bin + config + global rules |
+| `make link`         | Regenerate `stow/`, stow skills + agents + bin + config + global rules |
 | `make link DRY_RUN=1` | Preview the migration and stow commands (`stow/` is still regenerated)                                   |
 | `make lint-links`   | Fail when a link under `stow/` does not resolve                                                |
 | `make lint`         | Validate skills, agents, docs and links, then run the tests                                    |

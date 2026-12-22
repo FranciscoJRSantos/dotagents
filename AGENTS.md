@@ -8,7 +8,7 @@ skills/<name>/SKILL.md   ← one skill per file
 agents/<name>.md         ← one agent per file
 ```
 
-`make link` stows skills, agents, plugins, harness config (`config/`) and the shared `bin/` and `partials/` into
+`make link` stows skills, agents, harness config (`config/`) and the shared `bin/` and `partials/` into
 OpenCode and `~/.agents/` as symlinks (edits apply in place).
 Personal global rules live at `global/AGENTS.md` (gitignored; template
 `global/AGENTS.md.example`). See the [README](README.md) for the targets and the
@@ -74,15 +74,6 @@ is only for work with no parent session: handoffs, the standup automation, eval 
 `.agents/` is disposable and ignores itself; only `conventions.md` and `review.md` are
 tracked. In a linked git worktree, `artifact-dir` links the main checkout's untracked
 `.agents/` entries in, so every worktree shares them.
-
-## Work Index Plane Rule
-
-The work index is one live page for both planes, fed by the roots config tagged
-`personal` and `company` (D6). The `work` CLI (including `work scan --json`) and the
-page are human-only: no skill or agent calls them, because they read both planes. Any future agent-facing reader of the index returns
-only items under the calling project's root, so company work never leaks into a
-personal session. No agent-facing access is implemented in the current plan; this
-rule binds every script or tool that ever adds it.
 
 ## Review Rules Override
 

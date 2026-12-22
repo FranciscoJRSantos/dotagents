@@ -18,8 +18,6 @@ SOURCES = [
     "scripts",
     "skills",
     "agents",
-    "plugins",
-    "work",
     "bin",
     "config",
     "global",
@@ -82,7 +80,8 @@ def seed_old_deploy(repo, home):
             shutil.copytree(s, target / n) if s.is_dir() else shutil.copy(s, target / n)
         (target / ".personal-agents-manifest").write_text("\n".join(names) + "\n")
     (oc / "plugins").mkdir()
-    shutil.copytree(repo / "plugins/bg-tasks", oc / "plugins/bg-tasks")
+    # copied plugins come from old deploys; the repo no longer ships any
+    (oc / "plugins/bg-tasks").mkdir()
     (oc / "plugins/.personal-agents-manifest").write_text("bg-tasks\n")
     (oc / "plugins/third-party.ts").symlink_to("/nonexistent/third-party.ts")
     (oc / "AGENTS.md").write_text("old deployed rules\n")
@@ -111,7 +110,6 @@ def test_link_replaces_deploy_with_resolving_symlinks(env):
     assert (oc / "agents/reviewer.md").resolve() == (
         repo / "agents/reviewer.md"
     ).resolve()
-    assert (oc / "plugins/bg-tasks").resolve() == (repo / "plugins/bg-tasks").resolve()
     assert (oc / "AGENTS.md").resolve() == (repo / "global/AGENTS.md").resolve()
     assert (ag / "bin/slug").resolve() == (repo / "bin/slug").resolve()
     assert (ag / "partials").resolve() == (repo / "agents/partials").resolve()
