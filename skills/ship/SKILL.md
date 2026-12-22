@@ -1,702 +1,101 @@
 ---
 name: ship
 description: >
-  Run the full verification suite (lint, type check, tests), gate on a fresh
-  review artifact, autosquash fixups, push, and create a merge request. Use this
-  skill whenever the user says "ship it", "commit and push", "create MR", "open a
-  merge request", "push my branch", or wants to finalize and submit their work.
+  Check, push and open the merge request for a reviewed branch, and after the merge
+  archive its work folder. Use when the user says "ship it", "create MR", "open a merge
+  request", "push my branch", or "it's merged".
+  Entry point: @ship [slug | TICKET-KEY]
 ---
 
-# Ship Skill
+# Ship
 
-Run the full check suite, gate on a review that matches HEAD, autosquash fixups,
-push the branch, and create a merge request. Artifacts close last, so an aborted
-ship never leaves them marked closed. `@ship` does not commit — `@build`
-owns per-slice commits (including ad-hoc mode).
-
----
+Runs the checks, confirms the review still matches the code, tidies the commits, pushes
+and opens the MR. After the merge, it closes the work.
 
 ## Gotchas
 
-- If MR creation fails because one already exists for the branch (`glab mr create` / `gh pr create`), view it instead of creating a duplicate (`glab mr view` / `gh pr view`) and show the URL to the user.
-- Detect the forge from the `origin` remote before creating an MR — use `gh` for GitHub and `glab` for GitLab. If the matching CLI is missing, report it rather than failing the whole ship.
-- Never use `--no-verify` to bypass a failing pre-commit hook. Fix the underlying issue instead.
-- `@ship` never commits. If the working tree is dirty, stop and send the user to `@build` (ad-hoc mode) or a manual commit — do not stage or commit here.
-- If the branch has no upstream yet, `git push -u origin <BRANCH>` sets it automatically — no separate `git push --set-upstream` needed.
-- The `--target-branch` for the MR is detected from the branch's actual creation point (merge-base), falling back to git-flow naming conventions — never hardcode `main`.
-- If `make type_check` exits 0 but printed type errors to stderr, the Makefile may be suppressing the exit code — check the output text for error patterns, not just the exit code.
-- If a check command is missing (e.g. `make type_check` target not defined), report it as SKIPPED rather than FAIL — the target may simply not exist for this project.
+- Never commit new work here BECAUSE it would skip the review. On a dirty tree, stop and
+  suggest `@build`.
+- Never use `--no-verify`, and never force-push without an explicit yes BECAUSE both hide
+  something from the people reading the MR.
+- Never rewrite commits while someone is reviewing the open MR BECAUSE they lose their
+  place. Push the fixes as new commits.
+- A check target that does not exist is "skipped", not "failed". One that exits 0 but
+  prints errors has failed.
 
----
-
-## Certified Project Detection
-
-Some projects require per-slice merge requests for compliance (e.g. HITRUST E1
-certification). Detect this by checking for `.agents/project.yaml` with a
-`certified: true` flag:
-
-<!-- project-config-detection:begin — shared verbatim across @ship (2 copies) and @build -->
-```bash
-# Detect certified project — three states: CERTIFIED / STANDARD / UNPARSEABLE
-# Only literal true/True/TRUE count as certified; false/False/FALSE are standard;
-# anything else (quoted strings, yes, on, 1) exits 1 to prevent silent fallback
-if [ -f ".agents/project.yaml" ]; then
-  if grep -qE '^certified:[[:space:]]*(true|True|TRUE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="CERTIFIED_PROJECT"
-  elif grep -qE '^certified:[[:space:]]*(false|False|FALSE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="STANDARD_PROJECT"
-  elif grep -qE '^certified:[[:space:]]' .agents/project.yaml; then
-    LINE=$(grep -E '^certified:' .agents/project.yaml | head -1)
-    echo "Error: .agents/project.yaml has certified line but value not recognized:" >&2
-    echo "  $LINE" >&2
-    echo "Only literal true/True/TRUE or false/False/FALSE accepted (no quotes, no 'yes'/'on')." >&2
-    exit 1
-  else
-    PROJECT_TYPE="STANDARD_PROJECT"
-  fi
-else
-  PROJECT_TYPE="STANDARD_PROJECT"
-fi
-```
-<!-- project-config-detection:end -->
-
-Use this to adjust behavior: certified projects get per-slice MRs, standard
-projects get a single MR at the end.
-
----
-
-## Step 0: Prepare Branch (certified projects only)
-
-For certified projects, ensure the correct branch is checked out before running
-verification and review gates. After `@build`'s Step 9, HEAD may be on any slice
-branch; this step normalizes to the epic branch so Steps 1-4 run deterministically.
+## Step 1: Find the work
 
 ```bash
-# Detect project type (same snippet as Step 5c, but run early for branch prep)
-if [ -f ".agents/project.yaml" ]; then
-  if grep -qE '^certified:[[:space:]]*(true|True|TRUE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="CERTIFIED_PROJECT"
-  elif grep -qE '^certified:[[:space:]]*(false|False|FALSE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="STANDARD_PROJECT"
-  elif grep -qE '^certified:[[:space:]]' .agents/project.yaml; then
-    LINE=$(grep -E '^certified:' .agents/project.yaml | head -1)
-    echo "Error: .agents/project.yaml has certified line but value not recognized:" >&2
-    echo "  $LINE" >&2
-    echo "Only literal true/True/TRUE or false/False/FALSE accepted (no quotes, no 'yes'/'on')." >&2
-    exit 1
-  else
-    PROJECT_TYPE="STANDARD_PROJECT"
-  fi
-else
-  PROJECT_TYPE="STANDARD_PROJECT"
-fi
-
-if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
-  CURRENT_BRANCH=$(git branch --show-current)
-  EPIC_BRANCH=$(echo "$CURRENT_BRANCH" | sed -E 's/-s[0-9]+$//')
-  
-  # If on a slice branch, return to epic branch for deterministic verification
-  if [ "$CURRENT_BRANCH" != "$EPIC_BRANCH" ]; then
-    echo "Certified mode: switching from $CURRENT_BRANCH to epic branch $EPIC_BRANCH"
-    git checkout "$EPIC_BRANCH" || {
-      echo "Error: failed to checkout epic branch $EPIC_BRANCH"
-      exit 1
-    }
-  fi
-fi
+~/.agents/bin/artifact-dir "<slug or ticket key, or empty>"   # sets DIR and REPO
+cd "$REPO" && git status --porcelain
+~/.agents/bin/base-branch                                     # the MR's target branch
 ```
 
-For non-certified projects, continue on the current branch.
+`gh` for a GitHub origin, `glab` for GitLab. If the branch's MR is already merged, go to
+Step 5. Without a work folder, ship the current branch and skip what needs one.
 
----
+## Step 2: Gates
 
-## Step 1: Run Verification Suite
+**Checks:** `~/.agents/bin/checks-stamp check "$DIR/board.md" "$DIR/review.md"`. On `MATCH`,
+reuse the result. Otherwise run lint, types and tests, with the project's own targets
+(`make precommit`, or `~/.agents/bin/suite-cmd`) and within its limits on heavy local runs.
+On a failure, show the first errors and stop.
 
-Detect the project stack and run lint → type check → tests before anything else.
-
-### 1a. Confirm a Clean Working Tree
-
-`@ship` does not commit, so the tree must be clean first:
+**Review:** compare the reviewed code with what is about to ship:
 
 ```bash
-git status --porcelain
+R=$(~/.agents/bin/fm get "$DIR/review.md" reviewed_head 2>/dev/null || true)
+if [ -z "$R" ]; then echo "NO_REVIEW"
+elif [ "$(git rev-parse "$R^{tree}" 2>/dev/null)" = "$(git rev-parse 'HEAD^{tree}')" ]; then echo "FRESH"
+else echo "STALE"; git diff --stat "$R" HEAD; fi
 ```
 
-If anything is printed (other than `.agents/` state files, which are untracked
-working state), stop:
+- **`FRESH`**: go on.
+- **`STALE`** or **`NO_REVIEW`**: show what was not reviewed and ask: review it, or ship anyway?
+- **`status: has-findings`**: show the open findings and ask before going on.
 
-> "The working tree is dirty. Commit the work first — `@build` in ad-hoc mode
-> does this — or commit by hand, then run `@ship` again."
+## Step 3: Tidy the commits
 
-### 1a2. Reuse a Passing Stamp
-
-`@build` Step 10 (or `@review`) stamps the tree the full suite passed on. When the
-tree is unchanged, the checks already passed on exactly this code — skip to Step 2:
+Skip this when the open MR is being reviewed. Otherwise fold the fixups:
 
 ```bash
-OUT=$(~/.agents/bin/artifact-dir "<slug from the invocation, or empty>" 2>/dev/null)
-DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
-[ -n "$DIR" ] && ~/.agents/bin/checks-stamp check "$DIR/board.md" "$DIR/review.md"
+GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash "$(~/.agents/bin/base-branch --commit)"
 ```
 
-- **`MATCH`** — report `Checks: reused (tree <short hash> passed in @build/@review)`
-  and go to Step 2.
-- **`STALE`** or no folder — run Steps 1b–1d.
-
-### 1b. Detect Makefile Targets
+When the project asks for one commit per MR, make it one, with a message that
+says why and follows the project's format:
 
 ```bash
-grep -E '^[a-zA-Z_-]+:' Makefile 2>/dev/null | cut -d: -f1 | sort
+git reset --soft "$(~/.agents/bin/base-branch --commit)" && git commit -m "<message>"
 ```
 
-**If a `precommit` target exists**, run it directly and skip to Step 1d:
+The code must not change: check that `HEAD^{tree}` is the same before and after. If the
+branch was already pushed, this needs `--force-with-lease`: ask first.
+
+## Step 4: Push and open the MR
+
+Draft the title and description from `templates/mr-description.md`, using the board's
+approach, `decisions.md` and `review.md`. Show the target branch, title and description, and
+ask with the `question` tool before pushing. Then:
 
 ```bash
-make precommit
+git push -u origin "$(git branch --show-current)"
+glab mr create --title "<title>" --description "<description>" --target-branch "<target>" --assignee @me
+gh pr create --title "<title>" --body "<description>" --base "<target>" --assignee @me   # GitHub
 ```
 
-### 1c. Detect Stack and Run Checks
+If an MR already exists, update its description instead of opening another. Record it with
+`~/.agents/bin/fm set "$DIR/board.md" mr "<url>"`, and show the URL. The folder stays until
+the merge, because review comments may still need it. Without a CLI, push and give the user
+the branch and target.
 
-If no `precommit` Make target, detect the stack:
+## Step 5: After the merge
 
-| Check                                                 | Stack           |
-|-------------------------------------------------------|-----------------|
-| `pyproject.toml` with `[tool.uv]` or `uv.lock` exists | uv (Python)     |
-| `pyproject.toml` with `[tool.poetry]` exists          | Poetry (Python) |
-| `Gemfile` exists                                      | Ruby            |
-| `package.json` exists (no Python files)               | Node.js         |
-
-Run each step sequentially. Stop at first failure only if the failure is blocking
-(e.g., import errors break type checking too).
-
-**uv + ruff + ty:**
-```bash
-make lint
-make type_check
-make test
-make nb_check 2>/dev/null
-```
-
-**uv + ruff, no ty:**
-```bash
-make lint
-uv run pytest tests/ -v
-```
-
-**Poetry:**
-```bash
-poetry run flake8 .
-poetry run pytest
-```
-
-**Ruby:**
-```bash
-make rubocop 2>/dev/null || docker compose exec web rubocop
-make rspec 2>/dev/null || docker compose exec web bundle exec rspec
-```
-
-**Node.js:**
-```bash
-npm run lint
-npm test
-```
-
-### 1d. Report Check Results
-
-```
-## Check Results
-
-| Check       | Result | Details                  |
-|-------------|--------|--------------------------|
-| Lint        | PASS   |                          |
-| Type check  | FAIL   | 3 errors (see below)     |
-| Tests       | PASS   | 112 passed, 0 failed     |
-```
-
-**On failure:** show the first 3-5 errors with file and line number. Stop and let
-the user fix before proceeding. Do not ship broken code.
-
-**On full pass:** proceed to Step 2.
-
----
-
-## Step 2: Gate — Review Freshness
-
-Resolve the work folder via artifact-dir:
+Confirm the merge (`glab mr view` or `gh pr view`). With a ticket, offer a short Jira comment:
+the MR link and any decision that changed during the review. Then archive:
 
 ```bash
-SLUG=<slug from the invocation, or empty>
-OUT=$(~/.agents/bin/artifact-dir "$SLUG"); rc=$?
-echo "$OUT"
-DIR=$(printf '%s\n' "$OUT" | sed -n 's/^ARTIFACT_DIR=//p')
+P=$(dirname "$(dirname "$DIR")"); S=$(basename "$DIR"); mkdir -p "$P/archive"
+[ -e "$P/archive/$S" ] && S="$S-$(date +%Y%m%d-%H%M%S)"
+mv "$DIR" "$P/archive/$S"
 ```
-
-- **`ARTIFACT_DIR=…`** (`rc` 0) — set `ARTIFACT_DIR="$DIR"` and read `review.md` from there.
-- **`NONE`**, **`AMBIGUOUS: …`**, or **`NOT FOUND: <slug>`** — abort with an error.
-
-
-Read `review.md` and extract the frontmatter fields:
-
-```bash
-REVIEW_FILE="$ARTIFACT_DIR/review.md"
-if [ -f "$REVIEW_FILE" ]; then
-  REVIEWED_HEAD=$(~/.agents/bin/fm get "$REVIEW_FILE" reviewed_head 2>/dev/null || true)
-  STATUS=$(~/.agents/bin/fm get "$REVIEW_FILE" status 2>/dev/null || true)
-  RISK=$(~/.agents/bin/fm get "$REVIEW_FILE" risk 2>/dev/null || true)
-  RISK_REASON=$(~/.agents/bin/fm get "$REVIEW_FILE" risk_reason 2>/dev/null || true)
-else
-  echo "NO_REVIEW"
-fi
-```
-
-`@review` records the commit it reviewed as `reviewed_head` in the artifact. Compare it with the current HEAD before deciding:
-
-```bash
-HEAD_SHA=$(git rev-parse HEAD)
-
-if [ ! -f "$REVIEW_FILE" ]; then
-  echo "NO_REVIEW"
-elif [ -z "$REVIEWED_HEAD" ]; then
-  echo "NO_HEAD"                 # reviewed before this field existed
-elif [ "$HEAD_SHA" = "$REVIEWED_HEAD" ]; then
-  echo "FRESH"
-elif ! git merge-base --is-ancestor "$REVIEWED_HEAD" HEAD 2>/dev/null; then
-  echo "STALE"                   # history was rewritten since the review
-elif [ "$(git log --format='%s' "$REVIEWED_HEAD"..HEAD | grep -vc '^fixup!')" -eq 0 ]; then
-  echo "FIXUPS_ONLY"
-else
-  echo "STALE"
-fi
-```
-
-Act on the result:
-
-- **FRESH** — proceed.
-- **FIXUPS_ONLY** — show the commits since `REVIEWED_HEAD` (they are all `fixup!`
-  corrections to already-reviewed slices), then proceed.
-- **STALE** — show the commits since `REVIEWED_HEAD` and ask: re-run `@review` on
-  the new work, or proceed anyway because the changes are pre-approved.
-- **NO_HEAD** — the artifact predates freshness tracking. Treat it like STALE and
-  ask.
-- **NO_REVIEW** — soft gate:
-
-  > "No final review for this branch. Ship anyway?"
-
-  Proceed only on an explicit yes.
-
-Independently, if `STATUS` is `has-findings`, show the Critical and Warning items and ask the user to confirm before proceeding.
-
-
----
-
-## Step 3: Autosquash Fixups
-
-Fold `--fixup` commits into their target slices so history reads one commit per
-slice. This runs before the push, and is skipped when the branch already has an
-upstream carrying these commits — rewriting pushed history would need a
-force-push, which `@ship` never does silently.
-
-```bash
-BRANCH=$(git branch --show-current)
-
-if git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
-  echo "Branch has an upstream — skipping autosquash (pushed history is left alone)."
-else
-  BASE=$(git merge-base main HEAD 2>/dev/null \
-    || git merge-base origin/main HEAD 2>/dev/null \
-    || git merge-base master HEAD 2>/dev/null)
-  GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash "$BASE"
-fi
-```
-
-The freshness check in Step 2 runs first because the rebase rewrites the shas.
-
----
-
-## Step 4: Push
-
-```bash
-git push -u origin <BRANCH>
-```
-
----
-
-## Step 5: Create Merge Request
-
-### 5a. Detect the Forge
-
-```bash
-REMOTE_URL=$(git remote get-url origin 2>/dev/null)
-case "$REMOTE_URL" in
-  *github.com*) FORGE=github ;;
-  *gitlab*)     FORGE=gitlab ;;
-  *)            FORGE=unknown ;;
-esac
-echo "Forge: ${FORGE}"
-```
-
-### 5b. Detect the Target Branch
-
-Detect the branch this one was actually cut from — never hardcode a default:
-
-```bash
-BRANCH=$(git branch --show-current)
-TARGET_BRANCH=""
-
-# 1. Find the actual parent branch by merge-base recency. The parent branch's
-#    tip is the most recent common ancestor: the smallest number of commits
-#    between the merge-base and HEAD wins. On a tie — e.g. main was
-#    fast-forwarded to a merged feature branch's tip, so both share the same
-#    merge-base — prefer the trunk branch by name; a plain lexicographic sort
-#    would otherwise pick the stale, already-merged feature branch.
-TARGET_BRANCH=$(
-  for candidate in $(git branch --format='%(refname:short)' | grep -v "^${BRANCH}$"); do
-    base=$(git merge-base HEAD "$candidate" 2>/dev/null) || continue
-    [ -z "$base" ] && continue
-    case "$candidate" in
-      main|master|trunk) rank=0 ;;
-      develop) rank=1 ;;
-      *) rank=2 ;;
-    esac
-    echo "$(git rev-list --count "$base"..HEAD) $rank $candidate"
-  done | sort -n -k1,1 -k2,2 | head -1 | awk '{print $3}'
-)
-
-# 2. Fall back to git-flow naming conventions if detection failed.
-if [ -z "$TARGET_BRANCH" ]; then
-  if [[ "$BRANCH" =~ ^(release|hotfix)/ ]]; then
-    TARGET_BRANCH="main"
-  elif [[ "$BRANCH" =~ ^(feature|feat|bugfix|fix|chore)/ ]] && git show-ref --verify --quiet refs/heads/develop; then
-    TARGET_BRANCH="develop"
-  else
-    TARGET_BRANCH=$(git remote show origin | grep 'HEAD branch' | awk '{print $NF}')
-  fi
-fi
-
-echo "Target branch: ${TARGET_BRANCH}"
-```
-
-Show the detected target branch to the user and let them override before creating
-the MR.
-
-### 5c. Create the MR
-
-First, detect whether this is a certified project:
-
-<!-- project-config-detection:begin — shared verbatim across @ship (2 copies) and @build -->
-```bash
-# Detect certified project — three states: CERTIFIED / STANDARD / UNPARSEABLE
-# Only literal true/True/TRUE count as certified; false/False/FALSE are standard;
-# anything else (quoted strings, yes, on, 1) exits 1 to prevent silent fallback
-if [ -f ".agents/project.yaml" ]; then
-  if grep -qE '^certified:[[:space:]]*(true|True|TRUE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="CERTIFIED_PROJECT"
-  elif grep -qE '^certified:[[:space:]]*(false|False|FALSE)[[:space:]]*(#.*)?$' .agents/project.yaml; then
-    PROJECT_TYPE="STANDARD_PROJECT"
-  elif grep -qE '^certified:[[:space:]]' .agents/project.yaml; then
-    LINE=$(grep -E '^certified:' .agents/project.yaml | head -1)
-    echo "Error: .agents/project.yaml has certified line but value not recognized:" >&2
-    echo "  $LINE" >&2
-    echo "Only literal true/True/TRUE or false/False/FALSE accepted (no quotes, no 'yes'/'on')." >&2
-    exit 1
-  else
-    PROJECT_TYPE="STANDARD_PROJECT"
-  fi
-else
-  PROJECT_TYPE="STANDARD_PROJECT"
-fi
-```
-<!-- project-config-detection:end -->
-
-Project type: assigned by the snippet. If it exits 1, @ship aborts — no silent fallback to batched MR.
-
-#### Certified Projects: Per-Slice MRs
-
-For certified projects (e.g. HITRUST E1), create one MR per slice in dependency order:
-
-```bash
-if [ "$PROJECT_TYPE" = "CERTIFIED_PROJECT" ]; then
-  # Resolve board.md path
-  BOARD_FILE="$ARTIFACT_DIR/board.md"
-  
-  if [ ! -f "$BOARD_FILE" ]; then
-    echo "Error: board not found at $BOARD_FILE"
-    echo "Cannot determine slice boundaries for per-slice MRs"
-    exit 1
-  fi
-  
-  SLUG=$(basename "$ARTIFACT_DIR")
-  LABEL=$(echo "$SLUG" | grep -oE '[A-Z]+-[0-9]+' | head -1)
-  LABEL=${LABEL:-$SLUG}
-
-  # Push the epic branch so it exists on the remote for the first slice's MR base.
-  git push -u origin "$EPIC_BRANCH" 2>/dev/null || true
-
-  # Parse board.md with awk — extract slice count
-  SLICE_COUNT=$(awk '/^## Slice [0-9]+:/ { count++ } END { print count+0 }' "$BOARD_FILE")
-  
-  case "$SLICE_COUNT" in
-    ''|*[!0-9]*) echo "Error: could not parse slice count from board"; exit 1 ;;
-    0) echo "Error: board has no slices"; exit 1 ;;
-  esac
-  echo "Creating $SLICE_COUNT per-slice MRs"
-  
-  # Collect per-slice failures for summary at the end
-  FAILED_SLICES=""
-  
-  # Iterate slices in document order. Each record is one line:
-  #   SLICE_ID<TAB>SLICE_TITLE<TAB>SLICE_MODE<TAB>BLOCKED_BY
-  # The id and title come from the `## Slice N: <title>` heading; mode and
-  # blocked_by come from the fixed `- key: value` lines under it.
-  while IFS=$'\t' read -r SLICE_ID SLICE_TITLE SLICE_MODE BLOCKED_BY; do
-    [ -n "$SLICE_ID" ] || {
-      echo "Error: slice record without a slice heading"
-      exit 1
-    }
-    
-    # Derive MR base from blocked_by — respects dependency order
-    case "$BLOCKED_BY" in
-      "")   MR_BASE="$EPIC_BRANCH" ;;
-      *\ *) echo "Error: multi-dep slice $SLICE_ID not supported in certified mode"
-            echo "Slice $SLICE_ID has dependencies: $BLOCKED_BY"
-            echo "Certified projects require linear dependency chains"
-            exit 1 ;;
-      *)    MR_BASE="${EPIC_BRANCH}-s${BLOCKED_BY}"
-            if ! git show-ref --verify --quiet "refs/heads/$MR_BASE"; then
-              echo "Error: parent branch $MR_BASE doesn't exist for slice $SLICE_ID"
-              exit 1
-            fi ;;
-    esac
-    
-    # Determine slice branch name
-    SLICE_BRANCH="${EPIC_BRANCH}-s${SLICE_ID}"
-    if ! git show-ref --verify --quiet "refs/heads/$SLICE_BRANCH"; then
-      echo "Error: slice branch $SLICE_BRANCH doesn't exist"
-      exit 1
-    fi
-    
-    echo "Creating MR for Slice $SLICE_ID: $SLICE_TITLE"
-    echo "  Branch: $SLICE_BRANCH → $MR_BASE"
-    
-    # Push the slice branch
-    if ! git push -u origin "$SLICE_BRANCH" 2>/dev/null; then
-      echo "  Warning: failed to push $SLICE_BRANCH — MR may still be creatable if already pushed"
-    fi
-    
-    # Create MR with slice-specific title
-    MR_TITLE="${LABEL}-s${SLICE_ID}: ${SLICE_TITLE}"
-    MR_BODY="## Slice ${SLICE_ID}: ${SLICE_TITLE}
-
-Mode: ${SLICE_MODE}
-
-Part of ${LABEL} implementation.
-
-🤖 AI-assisted"
-
-    case "$FORGE" in
-      github)
-        if MR_OUTPUT=$(gh pr create \
-          --title "$MR_TITLE" --body "$MR_BODY" \
-          --head "$SLICE_BRANCH" --base "$MR_BASE" \
-          --assignee @me 2>&1); then
-          echo "  MR created: $MR_OUTPUT"
-        elif echo "$MR_OUTPUT" | grep -qi "already exists"; then
-          echo "  MR already exists for $SLICE_BRANCH — viewing:"
-          gh pr view "$SLICE_BRANCH" --json url -q .url 2>/dev/null || \
-            echo "  (could not retrieve existing MR URL)"
-        else
-          echo "  Warning: failed to create MR for slice $SLICE_ID"
-          echo "  Error: $MR_OUTPUT"
-          FAILED_SLICES="${FAILED_SLICES}${FAILED_SLICES:+, }s${SLICE_ID}"
-        fi ;;
-      gitlab)
-        if MR_OUTPUT=$(glab mr create \
-          --title "$MR_TITLE" --description "$MR_BODY" \
-          --source-branch "$SLICE_BRANCH" --target-branch "$MR_BASE" \
-          --assignee @me 2>&1); then
-          echo "  MR created: $MR_OUTPUT"
-        elif echo "$MR_OUTPUT" | grep -qi "already exists\|merge request already exists"; then
-          echo "  MR already exists for $SLICE_BRANCH — viewing:"
-          glab mr view "$SLICE_BRANCH" 2>/dev/null || \
-            echo "  (could not retrieve existing MR URL)"
-        else
-          echo "  Warning: failed to create MR for slice $SLICE_ID"
-          echo "  Error: $MR_OUTPUT"
-          FAILED_SLICES="${FAILED_SLICES}${FAILED_SLICES:+, }s${SLICE_ID}"
-        fi ;;
-      *)
-        echo "  Warning: unknown forge — cannot create MR for slice $SLICE_ID automatically"
-        echo "  Create manually: $SLICE_BRANCH → $MR_BASE (title: $MR_TITLE)"
-        FAILED_SLICES="${FAILED_SLICES}${FAILED_SLICES:+, }s${SLICE_ID}" ;;
-    esac
-  done < <(awk '
-      function flush() {
-        if (cur) printf "%s\t%s\t%s\t%s\n", sid[cur], ttl[cur], (mode[cur] == "" ? "afk" : mode[cur]), bb[cur]
-      }
-      /^## Slice [0-9]+:/ {
-        flush()
-        cur++
-        sid[cur] = $0; sub(/^## Slice /, "", sid[cur]); sub(/:.*/, "", sid[cur])
-        ttl[cur] = $0; sub(/^## Slice [0-9]+: */, "", ttl[cur])
-        mode[cur] = ""; bb[cur] = ""
-        next
-      }
-      /^## / { flush(); cur = 0; next }
-      cur && /^- mode:/ { mode[cur] = $0; sub(/^- mode:[ \t]*/, "", mode[cur]); next }
-      cur && /^- blocked_by:/ { bb[cur] = $0; sub(/^- blocked_by:[ \t]*/, "", bb[cur]); next }
-      END { flush() }
-    ' "$BOARD_FILE")
-  
-  # Summary
-  if [ -n "$FAILED_SLICES" ]; then
-    echo ""
-    echo "Warning: some per-slice MRs were not created: $FAILED_SLICES"
-    echo "Create them manually or re-run @ship after fixing the issues above."
-  else
-    echo "All per-slice MRs created"
-  fi
-fi
-```
-
-#### Standard Projects: Single MR
-
-For non-certified projects, create a single MR as before:
-
-```bash
-if [ "$PROJECT_TYPE" = "STANDARD_PROJECT" ]; then
-  # Build the description from templates/mr-description.md, filling each section
-  # from the plan, the diff, and the review artifact. Include the **Breaking changes**
-  # section only when the change actually breaks something — omit it otherwise.
-  # For company work, open with `Ticket: <KEY>` so the MR links the Jira ticket.
-  # Include **Review risk** only for company work (the work folder carries
-  # a frontmatter ticket: or the branch holds a Jira key) with risk: escalate,
-  # risk_reason from Step 2 and the "Not covered" list from review.md.
-
-  # GitHub (gh — note --body/--base):
-  if [ "$FORGE" = "github" ]; then
-    gh pr create \
-      --title "<TICKET>: <narrative summary>" \
-      --body "$(cat <<'EOF'
-## What
-<bullet points describing what changed>
-
-## Why
-<the reasoning, context, or problem being solved>
-
-## How
-<implementation approach — key decisions, patterns, files touched>
-
-## Test plan
-<how this was verified>
-
-## Review risk
-<company work with risk: escalate only: risk_reason and the Not covered list; omit otherwise>
-
-## Breaking changes
-<only if applicable; omit this section otherwise>
-
-🤖 AI-assisted
-EOF
-)" \
-      --base "$TARGET_BRANCH" \
-      --assignee @me
-  # GitLab (glab — note --description/--target-branch):
-  elif [ "$FORGE" = "gitlab" ]; then
-    glab mr create \
-      --title "<TICKET>: <narrative summary>" \
-      --description "$(cat <<'EOF'
-## What
-<bullet points describing what changed>
-
-## Why
-<the reasoning, context, or problem being solved>
-
-## How
-<implementation approach — key decisions, patterns, files touched>
-
-## Test plan
-<how this was verified>
-
-## Review risk
-<company work with risk: escalate only: risk_reason and the Not covered list; omit otherwise>
-
-## Breaking changes
-<only if applicable; omit this section otherwise>
-
-🤖 AI-assisted
-EOF
-)" \
-      --target-branch "$TARGET_BRANCH" \
-      --assignee @me
-  fi
-  
-  Show the MR URL when done.
-fi
-
-# Catch-all: if PROJECT_TYPE is neither CERTIFIED nor STANDARD, something went wrong
-if [ "$PROJECT_TYPE" != "CERTIFIED_PROJECT" ] && [ "$PROJECT_TYPE" != "STANDARD_PROJECT" ]; then
-  echo "Error: PROJECT_TYPE is unset or has unexpected value: '$PROJECT_TYPE'"
-  echo "This indicates the detection snippet was skipped or PROJECT_TYPE was cleared."
-  exit 1
-fi
-```
-
-**If the forge is unknown or its CLI is missing:** do not fail the ship. Report
-the branch and detected target branch, then tell the user to open the MR manually
-against `$TARGET_BRANCH`.
-
----
-
-## Step 6: Archive the Work (last)
-
-Only after the push and MR succeed, archive the work folder so an aborted ship
-never leaves it falsely archived.
-
-<!-- agents-gitignore:begin — shared verbatim across every skill that writes into .agents/; make lint-agents checks identity -->
-```bash
-# .agents/ is agent state: ignore everything except the shared, tracked files.
-mkdir -p .agents
-[ -f .agents/.gitignore ] || printf '*\n!.gitignore\n!conventions.md\n!review.md\n' > .agents/.gitignore
-```
-<!-- agents-gitignore:end -->
-
-Move the entire work folder to `.agents/archive/`:
-
-```bash
-SLUG=$(basename "$ARTIFACT_DIR")
-ARCHIVE_DIR=".agents/archive/$SLUG"
-DATE_SUFFIX=$(date -u +%Y%m%d)
-
-# Handle collision: append -YYYYMMDD suffix if archive already exists
-if [ -d "$ARCHIVE_DIR" ]; then
-  ARCHIVE_DIR="${ARCHIVE_DIR}-${DATE_SUFFIX}"
-  # If still collides (same-day re-ship), append a counter
-  COUNTER=1
-  while [ -d "${ARCHIVE_DIR}-${COUNTER}" ]; do
-    COUNTER=$((COUNTER + 1))
-  done
-  ARCHIVE_DIR="${ARCHIVE_DIR}-${COUNTER}"
-fi
-
-mkdir -p .agents/archive
-mv "$ARTIFACT_DIR" "$ARCHIVE_DIR"
-echo "Archived: $ARTIFACT_DIR → $ARCHIVE_DIR"
-```
-
-The folder is moved, not copied, so the artifacts are no longer in `.agents/artifacts/` and `artifact-dir` will not find them unless explicitly reopened.
-
-
----
-
-## Quality Bar
-
-- Never ship if the working tree is dirty — `@ship` does not commit
-- Never ship if the verification suite (Step 1) fails
-- Always check review freshness against `reviewed_head` before shipping
-- Never autosquash once the commits have been pushed
-- Always detect the MR target branch from the branch's creation point — never hardcode it
-- Always detect the forge (GitHub vs GitLab) from the origin remote — never assume one
-- Never force-push unless the user explicitly asks
-- If the branch has no upstream yet, `-u origin <BRANCH>` sets it automatically
-- Archive the work folder only after the push and MR succeed
-

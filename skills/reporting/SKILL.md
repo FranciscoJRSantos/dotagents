@@ -66,9 +66,9 @@ Exit 1 means triage is unfinished: show the list and stop; the user finishes `fi
   for r in <repo path> ...; do printf '%s ' "$(basename "$r")"; git -C "$r" rev-parse --short HEAD; done
   ```
 
-- **status** — ask for what happened, when, who is affected, why, what is being done and what is next, or read them from the work folder's `STATE.md` and handoffs.
+- **status** — ask for what happened, when, who is affected, why, what is being done and what is next, or read them from the work folder's `board.md`.
 - **decision** — ask for the situation, the complication, the question, the options and the cost of doing nothing; read the work folder's `decisions.md` when it exists.
-- **architecture** — read `plan.md`, `.agents/system.md` and the code's top-level layout; ask for anything the arc42 sections need that the artifacts do not hold.
+- **architecture** — read `board.md`, `decisions.md`, `.agents/system.md` and the code's top-level layout; ask for anything the arc42 sections need that the artifacts do not hold.
 
 Ask only for what is missing; one question at a time.
 

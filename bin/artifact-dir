@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# artifact-dir — resolve the work folder under .agents/artifacts/.
+# artifact-dir — find or create a work folder and name the repo it belongs to.
 #
-# Usage: artifact-dir [slug]     (run from the project root)
+# Usage: artifact-dir [slug | TICKET-KEY]     resolve
+#        artifact-dir --new <slug>            create an empty folder
 #
-# Order: explicit slug → ticket key in the branch matched against frontmatter
-# `ticket:` in Markdown folders and #+TICKET: in Org folders (active folders
-# first, archived only when no active one matches) → the only folder in
-# .agents/artifacts/. Steps 1–2 also search .agents/archive/ and move a match
-# back (REOPENED; an Org folder also prints LEGACY ORG: <slug> so the caller can
-# convert it). Step 3 never looks there. Several matches in one step give
+# Work lives in the project's top folder: the nearest non-git ancestor with an
+# AGENTS.md, else the current repo. Folders in the current repo's own
+# .agents/ are still found, so older work resolves too.
+#
+# Resolve order: explicit slug → ticket key (the argument, else the one in the branch
+# name) against frontmatter `ticket:`, active folders before archived → the only
+# active folder. An archived match moves back (REOPENED). Several matches give
 # AMBIGUOUS rather than a silent pick.
 #
-# stdout, exit 0:  [REOPENED: <slug>] [LEGACY ORG: <slug>] then ARTIFACT_DIR=.agents/artifacts/<slug>
-# stdout, exit 1:  NONE | AMBIGUOUS: <slug> <slug>... | NOT FOUND: <slug>
+# stdout, exit 0:  [REOPENED: <slug>] [LEGACY ORG: <slug>] ARTIFACT_DIR=<path> [REPO=<absolute path>]
+#                  REPO comes from board.md's `repo:`, relative to the project's top folder.
+# stdout, exit 1:  NONE | AMBIGUOUS: <slug>... | NOT FOUND: <slug> | EXISTS: <path>
 # stderr:          LEGACY LAYOUT warning when flat legacy files exist (read-only)
 set -euo pipefail
 
@@ -48,8 +51,46 @@ share_worktree_state() {
 }
 share_worktree_state
 
+FM="$(cd "$(dirname "$0")" && pwd)/fm"
+
+# Prints the project's top folder, if there is one.
+top_folder() {
+  local p
+  p=$(pwd -P)
+  while [ "$p" != / ] && [ "$p" != "$(cd "${HOME:-/}" 2>/dev/null && pwd -P)" ]; do
+    if [ -f "$p/AGENTS.md" ] && [ ! -e "$p/.git" ]; then
+      echo "$p"
+      return 0
+    fi
+    p=$(dirname "$p")
+  done
+}
+TOP=$(top_folder)
+BASES=("")
+if [ -n "$TOP" ]; then
+  # Absolute, so the path still holds after a skill moves into the repo.
+  BASES=("$TOP/")
+  [ "$TOP" = "$(pwd -P)" ] || BASES+=("")
+fi
+
+if [ "${1:-}" = --new ]; then
+  SLUG="${2:-}"
+  [ -n "$SLUG" ] || { echo "usage: artifact-dir --new <slug>" >&2; exit 2; }
+  for base in "${BASES[@]}"; do
+    for d in "${base}.agents/artifacts/$SLUG" "${base}.agents/archive/$SLUG"; do
+      [ -e "$d" ] && { echo "EXISTS: $d"; exit 1; }
+    done
+  done
+  base="${BASES[0]}"
+  mkdir -p "${base}.agents/artifacts/$SLUG"
+  # .agents/ is agent state: ignore everything except the shared, tracked files.
+  [ -f "${base}.agents/.gitignore" ] ||
+    printf '*\n!.gitignore\n!conventions.md\n!review.md\n' > "${base}.agents/.gitignore"
+  echo "ARTIFACT_DIR=${base}.agents/artifacts/$SLUG"
+  exit 0
+fi
+
 A=.agents/artifacts
-R=.agents/archive
 SLUG="${1:-}"
 
 legacy=false
@@ -66,27 +107,40 @@ is_legacy_org() {
   [ -n "$(find -H "$1" -maxdepth 1 -type f -name '*.org' -print -quit 2>/dev/null)" ]
 }
 
+# resolve <base> <slug>
 resolve() {
-  local slug="$1"
-  if [ ! -d "$A/$slug" ] && [ -d "$R/$slug" ]; then
-    mkdir -p "$A"
-    mv "$R/$slug" "$A/$slug"
-    echo "REOPENED: $slug"
-    if is_legacy_org "$A/$slug"; then
-      echo "LEGACY ORG: $slug"
+  local a="$1.agents/artifacts/$2" r="$1.agents/archive/$2" repo
+  if [ ! -d "$a" ] && [ -d "$r" ]; then
+    mkdir -p "$(dirname "$a")"
+    mv "$r" "$a"
+    echo "REOPENED: $2"
+    if is_legacy_org "$a"; then
+      echo "LEGACY ORG: $2"
     fi
   fi
-  echo "ARTIFACT_DIR=$A/$slug"
+  echo "ARTIFACT_DIR=$a"
+  repo=$("$FM" get "$a/board.md" repo 2>/dev/null || true)
+  if [ -n "$repo" ]; then
+    (cd "${1:-.}" && cd "$repo" 2>/dev/null && echo "REPO=$(pwd -P)") ||
+      echo "artifact-dir: board.md names a repo that does not exist: $repo" >&2
+  fi
   exit 0
 }
 
-# 1. explicit slug
+TICKET=""
+# 1. explicit slug, or a ticket key
 if [ -n "$SLUG" ]; then
-  if [ -d "$A/$SLUG" ] || [ -d "$R/$SLUG" ]; then
-    resolve "$SLUG"
+  for base in "${BASES[@]}"; do
+    if [ -d "${base}.agents/artifacts/$SLUG" ] || [ -d "${base}.agents/archive/$SLUG" ]; then
+      resolve "$base" "$SLUG"
+    fi
+  done
+  if [[ "$SLUG" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then
+    TICKET="$SLUG"
+  else
+    echo "NOT FOUND: $SLUG"
+    exit 1
   fi
-  echo "NOT FOUND: $SLUG"
-  exit 1
 fi
 
 # folders_with_ticket <root> — sorted folder names under <root> whose Markdown
@@ -113,23 +167,31 @@ folders_with_ticket() {
   } | xargs -r -n1 dirname | xargs -r -n1 basename | sort -u || true
 }
 
-# one_or_ambiguous <names> — resolve a single name; report several as AMBIGUOUS
-one_or_ambiguous() {
-  case "$(printf '%s' "$1" | grep -c . || true)" in
+# pick <finder> [subfolder] — run the finder in every base; resolve one match, report several
+pick() {
+  local base name found=()
+  for base in "${BASES[@]}"; do
+    while IFS= read -r name; do
+      [ -n "$name" ] && found+=("$base|$name")
+    done < <("$1" "${base}.agents/$2")
+  done
+  case "${#found[@]}" in
     0) return 0 ;;
-    1) resolve "$1" ;;
-    *) echo "AMBIGUOUS: $(printf '%s' "$1" | tr '\n' ' ')"; exit 1 ;;
+    1) resolve "${found[0]%%|*}" "${found[0]#*|}" ;;
+    *) echo "AMBIGUOUS: ${found[*]#*|}"; exit 1 ;;
   esac
 }
+all_folders() { find -H "$1" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || true; }
 
-# 2. branch ticket via #+TICKET: — active folders first, archived only if none
-TICKET="$(git branch --show-current 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)"
+# 2. ticket key — active folders first, archived only if none
+[ -n "$TICKET" ] || TICKET="$(git branch --show-current 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)"
 if [ -n "$TICKET" ]; then
-  one_or_ambiguous "$(folders_with_ticket "$A")"
-  one_or_ambiguous "$(folders_with_ticket "$R")"
+  pick folders_with_ticket artifacts
+  pick folders_with_ticket archive
 fi
+[ -z "$SLUG" ] || { echo "NOT FOUND: $SLUG"; exit 1; }
 
 # 3. the only active folder
-one_or_ambiguous "$(find -H "$A" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || true)"
+pick all_folders artifacts
 echo "NONE"
 exit 1

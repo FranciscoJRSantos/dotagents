@@ -175,7 +175,7 @@ findings:
 ````
 
 **Findings** — one numbered line each, ranked: severity first (🔴 Critical, 🟡
-Warning, 🟢 Suggestion), then the file's risk class (escalation classes first, tests
+Warning, 🟢 Suggestion), then the file's risk class (`risk-classifier.md` order, tests
 last). Each line carries its ID, tag, `file:line`, the problem in one sentence and,
 at critical or warning severity, its evidence. No code snippets: the reader opens
 the file. Architecture findings (when the architecture frame ran) go in the same
@@ -202,8 +202,7 @@ If neither Critical nor Warning items appear:
 
 ## Orchestrator Filter
 
-`@build` (Step 6, before relaying findings) and `@review` (Step 3b, before risk
-classification) decide which findings stand. The reviewer only reports.
+`@review` (Step 5) and `@build` (a slice marked `- review: yes`) decide which findings stand. The reviewer only reports.
 
 1. **Merge** — with several passes, a finding two passes report at the same
    `file:line` for the same reason is one finding at the higher severity.

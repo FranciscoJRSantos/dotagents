@@ -6,7 +6,7 @@ description: >
   (PR review), otherwise reviews the branch or a slice from the merge base,
   including the working tree and untracked files. Returns structured findings
   as a ranked list with a GATE verdict.
-# Company-safe default: callers pin the model per pass (global AGENTS.md → Model routing);
+# Company-safe default: callers pin the model per pass (partials/model-routing.md);
 # personal-plane callers must pin an opencode-go model, or personal work spends company quota.
 model: claude-agent/sonnet
 mode: subagent
@@ -99,14 +99,11 @@ they matter to the author.
 
 ### Get the diff
 
-Resolve the base branch and diff from the merge base, so committed, staged,
+The caller passes `REPO`: run every command there. Resolve the base branch and diff from the merge base, so committed, staged,
 unstaged and untracked work all appear:
 
 ```bash
-BASE=$(git merge-base main HEAD 2>/dev/null \
-  || git merge-base origin/main HEAD 2>/dev/null \
-  || git merge-base master HEAD 2>/dev/null)
-if [ -z "$BASE" ]; then echo "No base branch found — ask the user which to diff against."; fi
+BASE=${BASE:-$(~/.agents/bin/base-branch --commit)}   # the caller may pass it; release branches count
 
 git diff "$BASE"
 git diff "$BASE" --stat
@@ -125,7 +122,7 @@ git ls-files --others --exclude-standard
 
 ### Load the acceptance criteria
 
-Review against the criteria the work is held to, not a skim of the plan. `@review`
+Review against the criteria the work is held to, not a skim of the board. `@review`
 or `@build` passes `ARTIFACT_DIR` when it resolved a work folder; otherwise the blocks
 look it up. On `NO CRITERIA`, use the fallback below, and never ask.
 
@@ -140,7 +137,7 @@ Run each block below as one shell call — they share no variables:
   SLICE=${SLICE:-$(awk '/^## Slice [0-9]+:/ { id = $0; sub(/^## Slice /, "", id); sub(/:.*/, "", id) } /^- status:[[:space:]]*DOING/ { print id; exit }' "$D/board.md" 2>/dev/null)}
   ACS=$(sed -n "/^## Slice $SLICE:/,/^## / s/^- acs:[[:space:]]*//p" "$D/board.md" 2>/dev/null | head -1)
   [ -n "$ACS" ] || echo "NO CRITERIA: no - acs: for slice ${SLICE:-?} in ${D:-<no work folder>}/board.md"
-  for ac in $ACS; do grep -hE "$AC_LINE" "$D/plan.md" "$D/board.md" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
+  for ac in $ACS; do grep -hE "$AC_LINE" "$D/board.md" 2>/dev/null | grep -E "[ |]$ac([ :(|]|$)" | head -1; done
   ```
 
 - **Branch pass** — every criterion, plus each slice's title and `- acs:`:
@@ -148,14 +145,11 @@ Run each block below as one shell call — they share no variables:
   ```bash
   D=${ARTIFACT_DIR:-$(~/.agents/bin/artifact-dir "" 2>/dev/null | sed -n 's/^ARTIFACT_DIR=//p')}
   AC_LINE='^[[:space:]]*- (\[[ X-]\] )?AC[0-9]+|^\|[[:space:]]*AC[0-9]+[[:space:]]*\|'
-  grep -hE "$AC_LINE" "$D/plan.md" "$D/board.md" 2>/dev/null || echo "NO CRITERIA: no numbered criteria in ${D:-<no work folder>}"
+  grep -hE "$AC_LINE" "$D/board.md" 2>/dev/null || echo "NO CRITERIA: no numbered criteria in ${D:-<no work folder>}"
   grep -E '^## Slice [0-9]+:|^- acs:' "$D/board.md" 2>/dev/null
   ```
 
-- **No numbered criteria** — an ad-hoc board's `### Acceptance criterion` section
-  (`sed -n '/^### Acceptance criterion/,/^## /p' "$D/board.md"`), or the criteria the
-  caller pasted. Company tickets have no `plan.md`; their criteria sit in `board.md`
-  as `- AC1:` lines, which the blocks above already read.
+- **No numbered criteria** — use the criteria the caller pasted, else review without them.
 
 For each criterion, say whether the diff delivers it, and flag one it claims but
 does not deliver as `[Issue]`.
@@ -183,9 +177,8 @@ changed hunk, read:
    function, to see what behaviour is pinned.
 4. **The criteria** loaded above.
 
-Order the files by risk class and read in that order, tests last: escalation
-classes first (auth, billing, schema, security, migrations, crypto — see
-`~/.agents/partials/risk-classifier.md`), then business logic and data flow, then
+Order the files by risk class and read in that order, tests last: the classes in
+`~/.agents/partials/risk-classifier.md` first, then business logic and data flow, then
 config and docs, then tests. Style-only changes (renames, formatting, comments)
 need no context beyond the hunk.
 

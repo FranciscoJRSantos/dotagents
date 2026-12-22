@@ -9,7 +9,7 @@ violation and exits 1; exits 0 when valid; exits 2 on a missing file or usage.
 
 Checks: missing key, bad status (TODO DOING DONE SKIPPED), bad mode (afk hitl),
 non-numeric blocks/blocked_by, slice numbering gaps, and an empty acs when the
-sibling plan numbers its criteria.
+board (or an older sibling plan.md) numbers its criteria.
 """
 
 import re
@@ -28,13 +28,11 @@ AC_RE = re.compile(
 )
 
 
-def plan_numbers_acs(board):
-    folder = Path(board).parent
-    for name in ("plan.md",):
-        plan = folder / name
-        if plan.is_file():
-            return any(AC_RE.match(line) for line in plan.read_text().splitlines())
-    return False
+def numbers_acs(board):
+    files = (Path(board), Path(board).parent / "plan.md")
+    return any(
+        AC_RE.match(line) for f in files if f.is_file() for line in f.read_text().splitlines()
+    )
 
 
 def parse_slices(lines):
@@ -75,7 +73,7 @@ def validate(path):
     lines = Path(path).read_text().splitlines()
     violations = []
     slices = parse_slices(lines)
-    requires_acs = plan_numbers_acs(path)
+    requires_acs = numbers_acs(path)
     expected = 1
 
     for sl in slices:
@@ -106,7 +104,7 @@ def validate(path):
                 violations.append(f"{label} slice {num} non-numeric {key}: {value}")
             elif key == "acs" and requires_acs and not value:
                 violations.append(
-                    f"{label} slice {num} has no acs (plan numbers its criteria)"
+                    f"{label} slice {num} has no acs (the work numbers its criteria)"
                 )
     return violations
 

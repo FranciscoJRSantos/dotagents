@@ -134,7 +134,7 @@ For every cloned repo in the confirmed map, start one `assess-surveyor` subagent
 
 Each surveyor reads the hotspots first (`python3 -I hotspots.py <repo> 6` — commits and authors per file over 6 months), writes `surveys/<repo>.md` with findings and an interface sheet, and returns a short summary plus a `GATE:` line. A `GATE: BLOCKED` repo is listed as a coverage gap in the run summary, not retried silently.
 
-Update `.agents/STATE.md` with `position` set to `assess — surveyed <n>/<total> repos` (via `~/.agents/bin/fm set`), then continue to Step 5.
+Say `surveyed <n>/<total> repos`, then continue to Step 5.
 
 ### Step 5: Cross-Repo Static Pass
 
@@ -342,7 +342,7 @@ if [ -f "$DIR/published.md" ]; then
 fi
 ```
 
-Run it at the end of agreed mode, and at the start of a new run (Step 1) for every other `assess-<system>-*` folder in `.agents/artifacts/` that holds a `published.md`. Update `.agents/STATE.md` with `position` set to `assess — <slug> archived` (via `~/.agents/bin/fm set`). A run with no `published.md` stays where it is: it has not reached the team yet.
+Run it at the end of agreed mode, and at the start of a new run (Step 1) for every other `assess-<system>-*` folder in `.agents/artifacts/` that holds a `published.md`. A run with no `published.md` stays where it is: it has not reached the team yet.
 
 ---
 

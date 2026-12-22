@@ -9,34 +9,15 @@ README covers setup and the catalogue.
 
 ## Workflows
 
-**Primary (design → ship):**
-```
-@spec → @arch → @build → @review → @ship
-```
+| Lane | For | Steps |
+|---|---|---|
+| Ask | questions, nothing merged | a plain prompt |
+| Quick | code, the default | `@build` → `@review` → `@ship` |
+| Full | several repos, a data or API contract, a production model, patient data, an open decision | `@spec` → `@arch` → `@build` → `@review` → `@ship` |
 
-This is the **software factory model**: humans own specs/plans (upstream), agents
-own implementation/review (downstream). `@build` runs all slices autonomously —
-no per-slice human gates. `@review` is the HITL point, where risk classification
-determines whether human review is needed. Conversation output is terse (1-3 lines
-of routing); detail lives in artifacts. Artifacts are Markdown files with YAML
-frontmatter under `.agents/artifacts/<slug>/` (see [AGENTS.md](AGENTS.md)).
-
-**Quick fix (no upfront design):**
-```
-@build   # ad-hoc: one goal + one acceptance criterion, one reviewed commit
-@ship
-```
-
-**Ticket already exists in Jira:**
-```
-@arch TICKET → @build → @review → @ship
-```
-
-**Certified projects (e.g. HITRUST E1):**
-```
-@arch TICKET → @build → @review → @ship
-```
-Per-slice MRs created automatically when `.agents/project.yaml` contains `certified: true`.
+The branch gets one review, which you do together with the agent: it walks you through the
+places that matter, then shows its findings. Work is kept in Markdown files under
+`.agents/artifacts/<slug>/` (see [AGENTS.md](AGENTS.md)).
 
 ---
 
@@ -65,13 +46,13 @@ Skills are invoked with `@<id>` (explicit) or matched by description (ambient).
 
 | Skill           | Invocation                            | Purpose                                                                   |
 |-----------------|---------------------------------------|---------------------------------------------------------------------------|
-| `@spec`         | `@spec [topic]`                       | Stress-test a design through adversarial decision-tree conversation       |
-| `@arch`         | `@arch TICKET`                        | Generate type-aware implementation plan → Jira comment                    |
-| `@build`        | `@build`                              | Orchestrates slice-by-slice TDD via `slice-builder` children, one reviewed commit each (ad-hoc Quick lane without a plan) |
-| `@review`       | `@review`                             | Risk-routed code review vs main (HITL point in factory model)             |
-| `@ship`         | `@ship`                               | Checks → fresh-review gate → autosquash → push → MR; archive work folder last |
+| `@spec`         | `@spec [topic \| TICKET]`             | Resolve every open decision, one at a time, into `decisions.md`           |
+| `@arch`         | `@arch <slug \| TICKET>`              | Approach, criteria and slices in `board.md`, for one repo and one MR      |
+| `@build`        | `@build [slug \| TICKET \| goal]`     | One commit per slice through `slice-builder` children; takes small changes directly |
+| `@review`       | `@review [slug \| !MR]`               | Walk through the places that matter, then findings, then ship or post     |
+| `@ship`         | `@ship [slug]`                        | Checks, review still current, tidy commits, push, MR; archives after the merge |
 | `@create-skill` | `@create-skill [skill\|agent] [name]` | Guide creation of new skills and agents using six principles as a checklist |
-| `@handoff`      | `@handoff [focus]`                    | Compact the session into a handoff doc + sync STATE.md for the next agent |
+| `@handoff`      | `@handoff [focus]`                    | Open the next session with everything in its prompt, archive this one     |
 | `@log-hours`    | `@log-hours [YYYY-MM-DD \| yesterday]` | Draft a day's Toggl entries from history + sessions; write on approval    |
 | `@assess`       | `@assess [system] \| triage \| agreed`  | Multi-repo tech-lead assessment: survey, verify, rank, triage             |
 | `@reporting`    | `@reporting <assessment\|status\|decision\|architecture>` | Build a structured report; publish to Confluence after preview + PHI scan + confirm |
@@ -87,7 +68,7 @@ Primary agents are Tab-switchable during a session. Subagents run in isolated co
 | Agent                 | Trigger                                         | Purpose                                                     | Mode     |
 |-----------------------|-------------------------------------------------|-------------------------------------------------------------|----------|
 | `reviewer`            | `@review`, "check my changes", "review !123"    | Code review (own branch or incoming MR). Auto-detects mode. | subagent |
-| `slice-builder`       | `@build`                                        | Implements one slice test-first; commits on `@build`'s word | subagent |
+| `slice-builder`       | `@build`                                        | Implements one slice or the agreed fixes; commits when told | subagent |
 | `assess-surveyor`     | `@assess`                                       | Read-only single-repo survey; writes `surveys/<repo>.md`    | subagent |
 | `assess-verifier`     | `@assess`                                       | Blind claim check; writes `verification.md` with confidence | subagent |
 | `standup`             | 07:00 weekday `opencode run` session            | Unattended `@standup` on `llamared/qwen4-35b-a3b`           | subagent |

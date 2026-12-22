@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# base-branch — print the branch the current one was cut from (the MR target).
+#
+# Usage: base-branch            the branch name, without origin/
+#        base-branch --commit   the merge-base commit to diff from
+#
+# The nearest merge base wins, over local branches plus origin's trunk, develop and
+# release branches; on a tie the trunk wins, so a merged feature branch never does.
+# Branches that already contain HEAD are skipped: they were cut from this one. Falls
+# back to origin's default branch. Exits 1 when nothing is found.
+set -euo pipefail
+
+want="${1:-}"
+case "$want" in ""|--commit) ;; *) echo "usage: base-branch [--commit]" >&2; exit 2 ;; esac
+current=$(git branch --show-current)
+
+best=$(
+  {
+    git for-each-ref --format='%(refname:short)' refs/heads
+    git for-each-ref --format='%(refname:short)' refs/remotes/origin |
+      grep -E '^origin/(main|master|trunk|develop|release.*)$' || true
+  } | while IFS= read -r ref; do
+    name=${ref#origin/}
+    [ "$name" = "$current" ] && continue
+    base=$(git merge-base HEAD "$ref" 2>/dev/null) || continue
+    n=$(git rev-list --count "$base"..HEAD)
+    case "$name" in main|master|trunk) rank=0 ;; develop|release*) rank=1 ;; *) rank=2 ;; esac
+    [ "$n" -eq 0 ] && [ "$rank" -eq 2 ] && continue
+    echo "$n $rank $name $base"
+  done | sort -n -k1,1 -k2,2 | head -1
+)
+if [ -z "$best" ]; then
+  ref=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || { echo "base-branch: no base branch found" >&2; exit 1; }
+  best="0 0 ${ref#origin/} $(git merge-base HEAD "$ref")"
+fi
+read -r _ _ name base <<< "$best"
+if [ "$want" = --commit ]; then echo "$base"; else echo "$name"; fi

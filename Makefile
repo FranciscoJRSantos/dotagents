@@ -3,7 +3,7 @@ AGENTS_SRC         := agents
 
 ## Files that resolve the active work folder: each must call ~/.agents/bin/artifact-dir
 ## (checked by lint-agents).
-ARTIFACT_DIR_CALLERS := $(GLOBAL_SKILLS)/arch/SKILL.md $(GLOBAL_SKILLS)/build/SKILL.md $(GLOBAL_SKILLS)/review/SKILL.md $(GLOBAL_SKILLS)/ship/SKILL.md \
+ARTIFACT_DIR_CALLERS := $(GLOBAL_SKILLS)/spec/SKILL.md $(GLOBAL_SKILLS)/arch/SKILL.md $(GLOBAL_SKILLS)/build/SKILL.md $(GLOBAL_SKILLS)/review/SKILL.md $(GLOBAL_SKILLS)/ship/SKILL.md \
   $(GLOBAL_SKILLS)/handoff/SKILL.md $(GLOBAL_SKILLS)/assess/SKILL.md $(GLOBAL_SKILLS)/reporting/SKILL.md
 
 ## Set DRY_RUN=1 to preview what `make link` would change (stow -n, migration dry run).
@@ -136,28 +136,6 @@ lint-agents:
 			ok=false; \
 		fi; \
 	done; \
-	echo ""; \
-	echo "=== Checking shared .agents/.gitignore snippet ==="; \
-	tmp=$$(mktemp -d); \
-	ref=""; \
-	gi_ok=true; \
-	for f in "$(GLOBAL_SKILLS)/spec/SKILL.md" "$(GLOBAL_SKILLS)/arch/SKILL.md" "$(GLOBAL_SKILLS)/build/SKILL.md" "$(GLOBAL_SKILLS)/review/SKILL.md" "$(GLOBAL_SKILLS)/ship/SKILL.md" "$(GLOBAL_SKILLS)/handoff/SKILL.md"; do \
-		out="$$tmp/$$(printf '%s' "$$f" | tr '/' '_')"; \
-		sed -n '/agents-gitignore:begin/,/agents-gitignore:end/p' "$$f" > "$$out"; \
-		if [ ! -s "$$out" ]; then \
-			echo "FAIL  .agents/.gitignore snippet missing in $$f"; \
-			ok=false; gi_ok=false; \
-		elif [ -z "$$ref" ]; then \
-			ref="$$out"; \
-		elif ! diff -q "$$ref" "$$out" >/dev/null; then \
-			echo "FAIL  .agents/.gitignore snippet differs in $$f"; \
-			ok=false; gi_ok=false; \
-		fi; \
-	done; \
-	if [ "$$gi_ok" = true ] && [ -n "$$ref" ]; then \
-		echo "OK    .agents/.gitignore snippet identical"; \
-	fi; \
-	rm -rf "$$tmp"; \
 	$$ok
 
 ## Check slash-command references across AGENTS.md, every skill and every agent

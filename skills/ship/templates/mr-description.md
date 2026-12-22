@@ -1,25 +1,22 @@
-Ticket: <KEY> — company work only; omit for personal work.
+Ticket: <KEY>. Company work only.
 
 ## What
-<Bullet points describing what changed — the concrete changes made>
+<What changed, as bullets.>
 
 ## Why
-<The reasoning, context, or problem being solved. Give the reviewer the human
-reasoning behind the change, not just the mechanical diff.>
+<The problem, and the decisions that shaped the solution, from decisions.md and the board.>
 
 ## How
-<Implementation approach — key decisions, patterns used, files or modules touched>
+<The approach, and the modules it touches.>
 
 ## Test plan
-<How this was verified — commands run, tests added, manual checks performed>
+<Commands run, tests added, manual checks.>
 
-## Review risk
-<Company work only, when review.md has frontmatter `risk: escalate`: the `risk_reason`
-field and the review's Not covered list, so the team reviewer starts from what the
-automated review could not clear. Omit entirely otherwise.>
+## Where to look
+<The places that matter from the review's walk, as file:line with the reason, and what no
+test covers. Omit when the review had neither.>
 
 ## Breaking changes
-<Only include this section when the change is breaking. State what breaks and the
-migration path. Omit entirely otherwise.>
+<What breaks and how to migrate. Omit when nothing does.>
 
 🤖 AI-assisted

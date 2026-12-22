@@ -10,7 +10,7 @@ getting shorter.
 - Always name the replacement, never just "simplify" BECAUSE a finding without a
   replacement is an opinion the author can't act on.
 - Never flag an abstraction that already has two real callers or implementations,
-  or whose second use the plan or kanban artifact names BECAUSE speculation is
+  or whose second use the board names BECAUSE speculation is
   what makes it a finding.
 - Only code added by this diff counts BECAUSE pre-existing complexity is not the
   author's to fix in this change.

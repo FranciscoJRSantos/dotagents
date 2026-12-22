@@ -143,9 +143,9 @@ def test_reporting_skill_reads_and_writes_markdown_without_org():
         "verification.md",
         "published.md",
         "report.md",
-        "STATE.md",
+        "board.md",
         "decisions.md",
-        "plan.md",
+        "decisions.md",
         "fm set",
     ):
         assert needle in skill, needle
