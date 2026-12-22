@@ -50,12 +50,12 @@ def test_conversation_style_sits_before_model_routing(rules):
     )
 
 
-def test_completion_report_and_worklist_sections(rules):
+def test_completion_report_and_todo_sections(rules):
     headings = re.findall(r"^## (.+)$", rules, re.M)
     assert (
         headings.index("Conversation Style")
         < headings.index("Completion report")
-        < headings.index("Worklist")
+        < headings.index("To-do")
         < headings.index("Model routing")
     )
     report = section(rules, "Completion report")
@@ -70,13 +70,13 @@ def test_completion_report_and_worklist_sections(rules):
         "**Impact**",
         "**Suggestion**",
         'Say "letsgo" to approve all default decisions.',
-        "**Task list (<list id>)**",
-        "worklist_list",
     ):
         assert piece in report, piece
-    worklist = section(rules, "Worklist")
-    for tool in ("worklist_add", "worklist_update", "worklist_list", "worklist_clean"):
-        assert tool in worklist, tool
+    assert "worklist" not in rules
+    todo = section(rules, "To-do")
+    assert "`~/.agents/todo.md`" in todo
+    # Company tasks stay out of the file that personal-plane sessions read.
+    assert "Company tasks go in that project's `.agents/todo.md`" in todo
 
 
 def test_model_routing_keeps_company_code_off_opencode_go(rules):

@@ -76,18 +76,15 @@ When a task is finished, after all tools and sub-agents are done, give this repo
 - **Why**: why the result is like this.
 - **Decisions taken**: calls you made alone, needing no validation from me.
 - **Decisions needed**: questions I must answer. Give each a heading `### Q1. <title>`, `### Q2. <title>`, ... and five short fields: **What changes**, **Why**, **How to see it**, **Impact**, **Suggestion** (your recommended answer, the default).
-- **Task list (<list id>)**: open tasks and tasks completed in this session from `worklist_list`, as `- [ ] 1. <task>` and `- [x] 2. <task>`. Always the last section before the closing line; omit it only when the list is empty.
 
 When the report has a **Decisions needed** section, end it with: Say "letsgo" to approve all default decisions.
 
 When I say "letsgo", apply the suggestion for every item in **Decisions needed** and continue the work.
 
-## Worklist
-- The worklist tools are `worklist_add`, `worklist_update`, `worklist_list` and `worklist_clean`; each project has one list shared by all its sessions BECAUSE the list is project state, not session state.
-- When I ask to hold an idea, a manual test or any other task, add it with `worklist_add`. I refer to items by the numeric id the list gives ("I did 2").
-- When I say an item is done, mark it `completed` with `worklist_update`; keep it in the list.
-- Delete completed tasks only when I say "clean the list" (`worklist_clean`).
-- End the report with `**Task list (<list id>)**` read from `worklist_list`, never from memory. Show open tasks and tasks completed in this session. If the worklist tools are not available, say so in the report and keep the list in the report only.
+## To-do
+- When I ask to hold an idea or task, add it to `~/.agents/todo.md`. Company tasks go in that project's `.agents/todo.md` instead BECAUSE personal sessions may use non-company models.
+- When I say an item is done, remove its line. Do not list the file in reports; mention only what you added or removed.
+- Work that waits on someone goes in Jira, not here.
 
 ## Model routing
 - <cost/quota policy for choosing models>
