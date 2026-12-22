@@ -29,6 +29,8 @@
     { "action": "edit", "resource": "~/.claude/projects/*/tool-results/*", "effect": "allow" },
     { "action": "external_directory", "resource": "*", "effect": "ask" },
     { "action": "external_directory", "resource": "~/Documents/*", "effect": "allow" },
+    { "action": "external_directory", "resource": "~/Documents/projects/*", "effect": "deny" },
+    { "action": "shell", "resource": "*Documents/projects*", "effect": "deny" },
     { "action": "external_directory", "resource": "~/.agents/*", "effect": "allow" },
     { "action": "external_directory", "resource": "~/.claude/*", "effect": "allow" },
     { "action": "external_directory", "resource": "~/.config/opencode/*", "effect": "allow" },

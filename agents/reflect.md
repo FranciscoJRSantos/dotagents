@@ -6,6 +6,9 @@ description: >
 model: llamared/qwen4-35b-a3b
 mode: subagent
 permissions:
+  - action: external_directory
+    resource: "~/Documents/projects/*"
+    effect: allow
   - action: edit
     resource: "*"
     effect: deny
