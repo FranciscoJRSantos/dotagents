@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""clean-agent-files — delete old notes and archived work folders.
+
+Usage: clean-agent-files [--dry-run] <root>...
+
+Looks at <root>/.agents and <root>/*/.agents. Deletes files in notes/ after 30 days and
+folders in archive/ after 90. Age counts from the last write or move, whichever is later,
+so work archived today gets its full 90 days. Files tracked by git, symlinks and the dated
+`archive-*` folders are left alone.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+NOTES_DAYS, ARCHIVE_DAYS = 30, 90
+
+
+def agents_dirs(root):
+    for d in [root, *sorted(root.iterdir())]:
+        a = d / ".agents"
+        if not d.name.startswith("archive-") and not d.is_symlink() and a.is_dir() and not a.is_symlink():
+            yield a
+
+
+def age_days(path):
+    newest = 0
+    for p in [path, *(path.rglob("*") if path.is_dir() else ())]:
+        s = p.lstat()
+        newest = max(newest, s.st_mtime, s.st_ctime)
+    return (time.time() - newest) / 86400
+
+
+def tracked(path):
+    """True when git tracks anything in path, or when git cannot say."""
+    inside = subprocess.run(["git", "-C", path.parent, "rev-parse"], capture_output=True)
+    if inside.returncode:
+        return b"not a git repository" not in inside.stderr
+    r = subprocess.run(["git", "-C", path.parent, "ls-files", "--", path.name], capture_output=True)
+    return bool(r.returncode or r.stdout)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="clean-agent-files")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("roots", nargs="+", type=Path)
+    args = ap.parse_args()
+    os.environ["LC_ALL"] = "C"
+    count = 0
+    for root in args.roots:
+        if not root.is_dir():
+            sys.exit(f"clean-agent-files: no such folder: {root}")
+        for agents in agents_dirs(root.resolve()):
+            notes = [p for p in (agents / "notes").rglob("*") if p.is_file()]
+            archived = list((agents / "archive").glob("*"))
+            for path, limit in [(p, NOTES_DAYS) for p in notes] + [(p, ARCHIVE_DAYS) for p in archived]:
+                if path.is_symlink() or (age := age_days(path)) <= limit or tracked(path):
+                    continue
+                count += 1
+                print(f"{'WOULD DELETE' if args.dry_run else 'DELETED'}: {age:.0f}d {path}")
+                if not args.dry_run:
+                    shutil.rmtree(path) if path.is_dir() else path.unlink()
+    print(f"{count} item(s)")
+
+
+if __name__ == "__main__":
+    main()
