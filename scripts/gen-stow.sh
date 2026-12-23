@@ -54,6 +54,7 @@ else
 fi
 
 for f in "$ROOT"/bin/*; do
+  [ -f "$f" ] || continue
   link agents-home/.agents/bin "$(basename "$f")" "bin/$(basename "$f")"
 done
 link agents-home/.agents partials agents/partials

@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -79,8 +80,9 @@ def test_name_sets_the_title_and_refuses_one_without_a_thread(opencode):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_script_and_plugin_name_threads_the_same_way():
+def test_script_and_plugin_name_threads_the_same_way(monkeypatch):
     titles = ["proj-10435 x", "Epic PROJ-101 plan", "UTF-8 bug", "Setup: a: b", "MR !283 review", "Reflect 2026-12-21", ": x", ""]
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     loader = SourceFileLoader("thread", str(ROOT / "bin/thread"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("thread", loader))
     loader.exec_module(mod)
