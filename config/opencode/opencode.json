@@ -99,6 +99,7 @@
           "node",
           "/home/francisco.santos/.local/share/toggl-mcp/index.js"
         ],
+        "cwd": "~",
         "pool": true
       },
       "slack": {
@@ -124,6 +125,7 @@
           "hex",
           "mcp"
         ],
+        "cwd": "~",
         "pool": true
       }
     }
