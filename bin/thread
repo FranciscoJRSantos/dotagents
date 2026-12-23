@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""thread — name this session's thread, and archive sessions that are done.
+
+Usage: thread name "<KEY or topic>: <what this session does>"
+       thread archive-others [--dry-run]
+       thread archive-idle [--hours 48] [--dry-run]
+
+A thread is every open session whose title carries the same ticket key or, without one,
+the same words before the first ": ". archive-others archives the other sessions of this
+session's thread. archive-idle archives sessions with no user message for --hours.
+Running sessions, this one and subagents are never archived. Archived sessions can be
+restored in OpenCode. plugins/threads/gui/threads.ts applies the same naming rule.
+
+Env overrides (tests): OPENCODE_DB, OPENCODE_BIN.
+"""
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DB = Path(os.environ.get("OPENCODE_DB", Path.home() / ".local/share/opencode/opencode.db"))
+BIN = os.environ.get("OPENCODE_BIN", "opencode")
+OPEN_SESSIONS = """
+select s.id, s.title, coalesce(max(m.time_created), s.time_created)
+from session_v2 s left join session_message m on m.session_id = s.id and m.type = 'user'
+where s.parent_id is null and s.time_archived is null
+group by s.id order by 3
+"""
+
+
+def thread_of(title):
+    key = re.search(r"\b[A-Za-z]{2,}-\d{3,}\b", title)
+    if key:
+        return key.group().upper()
+    topic, colon, _ = title.partition(": ")
+    return topic.strip().lower() if colon else None
+
+
+def api(*args):
+    r = subprocess.run([BIN, "api", *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"thread: opencode api {args[0]} {args[1]} failed: {r.stderr.strip()[:200]}")
+    return r.stdout
+
+
+def patch(session, body):
+    api("PATCH", f"/api/session/{session}", "-d", json.dumps(body))
+
+
+def running(con):
+    """Sessions with a turn in progress, and the parents of running subagents."""
+    active = set(json.loads(api("GET", "/api/session/active"))["data"])
+    parents = dict(con.execute("select id, parent_id from session_v2 where parent_id is not null"))
+    for s in list(active):
+        while s := parents.get(s):
+            active.add(s)
+    return active
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="thread")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("name").add_argument("title")
+    others = sub.add_parser("archive-others")
+    idle = sub.add_parser("archive-idle")
+    idle.add_argument("--hours", type=float, default=48)
+    for p in (others, idle):
+        p.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    me = os.environ.get("OPENCODE_SESSION_ID")
+    if args.cmd != "archive-idle" and not me:
+        sys.exit("thread: OPENCODE_SESSION_ID is not set; run this from an OpenCode session")
+    if args.cmd == "name":
+        title = args.title.strip()[:80]
+        if not thread_of(title):
+            sys.exit('thread: the title needs a ticket key or "<topic>: <focus>"')
+        patch(me, {"title": title})
+        print(f"THREAD: {title}")
+        return
+
+    with sqlite3.connect(f"file:{DB}?mode=ro", uri=True) as con:
+        rows = con.execute(OPEN_SESSIONS).fetchall()
+        busy = running(con)
+    now = time.time() * 1000
+    if args.cmd == "archive-others":
+        mine = next((thread_of(t) for i, t, _ in rows if i == me), None)
+        if not mine:
+            sys.exit("thread: this session has no thread name")
+        picked = [r for r in rows if thread_of(r[1]) == mine]
+    else:
+        picked = [r for r in rows if now - r[2] > args.hours * 3.6e6]
+    picked = [r for r in picked if r[0] != me and r[0] not in busy]
+    for session, title, last in picked:
+        if not args.dry_run:
+            patch(session, {"archived": True})
+        print(f"{'WOULD ARCHIVE' if args.dry_run else 'ARCHIVED'}: {(now - last) / 3.6e6:.0f}h {title}")
+    print(f"{len(picked)} session(s)")
+
+
+if __name__ == "__main__":
+    main()

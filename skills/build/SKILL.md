@@ -38,6 +38,9 @@ when the board says `- review: yes`.
 - **`NONE`** or **`NOT FOUND`**, or the invocation states a goal: Quick lane.
 - **`AMBIGUOUS`**: ask which one, unless the invocation states a new goal.
 
+Name this session, keeping the key or topic its thread already uses:
+`~/.agents/bin/thread name "<KEY or topic>: build"`.
+
 ### Quick lane
 
 Take the goal from the invocation or the ticket, and state the one criterion that proves

@@ -25,6 +25,7 @@
     "background_compaction": true
   },
   "permissions": [
+    { "action": "opencode_worktree_create", "resource": "*", "effect": "deny" },
     { "action": "browser_screenshot", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": "~/.claude/projects/*/tool-results/*", "effect": "allow" },
     { "action": "external_directory", "resource": "*", "effect": "ask" },

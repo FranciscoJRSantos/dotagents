@@ -34,6 +34,7 @@
 - **Analysis Paralysis Guard:** After 5+ consecutive read/grep/glob calls with no write/edit/bash action, stop and state in one sentence what's blocking you, then either write code or ask the user for the missing information.
 - **Deferral Convention:** Mark deliberate shortcuts with `deferred:` comments in code — format: `# deferred: <ceiling>, <upgrade path>`. Example: `# deferred: global lock, per-account locks if throughput matters`.
 - For long jobs, use the shell tool with `background: true`; to wait on a log, run `until grep -m1 -E 'DONE|FAILED|Traceback' run.log; do sleep 5; done` the same way BECAUSE `tail -f | grep` can hang after the match.
+- Always use plain git worktrees (`git worktree add ../<repo>-<TICKET>`, next to the repo), never OpenCode worktrees BECAUSE those live outside the project folder, where its model and access rules do not apply.
 - Edit skills and agents only in their source repository, never in the deployed locations BECAUSE the next deploy overwrites anything changed outside the repo.
 
 ## Commit Messages

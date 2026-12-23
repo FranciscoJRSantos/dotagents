@@ -8,7 +8,7 @@ skills/<name>/SKILL.md   ← one skill per file
 agents/<name>.md         ← one agent per file
 ```
 
-`make link` stows skills, agents, harness config (`config/`) and the shared `bin/` and `partials/` into
+`make link` stows skills, agents, plugins, harness config (`config/`) and the shared `bin/` and `partials/` into
 OpenCode and `~/.agents/` as symlinks (edits apply in place).
 Personal global rules live at `global/AGENTS.md` (gitignored; template
 `global/AGENTS.md.example`). See the [README](README.md) for the targets and the

@@ -1,0 +1,9 @@
+{
+  "name": "threads",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./gui/plugin.toml"
+  }
+}

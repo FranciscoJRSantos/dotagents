@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # gen-stow.sh — Regenerate the stow/ packages from the repo sources.
 #
-# Each package is a tree of relative symlinks into skills/, agents/,
+# Each package is a tree of relative symlinks into skills/, agents/, plugins/,
 # bin/, config/ and global/, so `stow` links ~/.config/opencode and ~/.agents
 # straight at the repo and edits take effect in place. The packages
 # are wiped and rebuilt on every run, so a deleted skill or agent drops out of
 # stow/ and the next `stow -R` removes its live link.
 #
-#   stow/opencode     ~/.config/opencode/{skills,agents,opencode.json,AGENTS.md}
+#   stow/opencode     ~/.config/opencode/{skills,agents,plugins,opencode.json,AGENTS.md}
 #   stow/agents-home  ~/.agents/{bin,partials}
 #
 # Usage: gen-stow.sh   (run from the repo root; `make link` does)
@@ -35,6 +35,12 @@ for f in "$ROOT"/agents/*.md; do
   [ -e "$f" ] || continue
   n="$(basename "$f")"
   link opencode/.config/opencode/agents "$n" "agents/$n"
+done
+
+for d in "$ROOT"/plugins/*/; do
+  [ -e "$d" ] || continue
+  n="$(basename "$d")"
+  link opencode/.config/opencode/plugins "$n" "plugins/$n"
 done
 
 # Harness configuration lives in config/ and is stowed like everything else.

@@ -39,6 +39,9 @@ and keep its acceptance criteria word for word.
 numbered criteria, what blocks what, each small enough for one MR), and create them only
 after an explicit yes. Skip any whose summary already exists under the epic.
 
+Name this session, keeping the key or topic its thread already uses:
+`~/.agents/bin/thread name "<KEY or topic>: plan"`.
+
 ## Step 2: Approach
 
 Read the modules involved, then decide the approach. Add what the kind of work needs:

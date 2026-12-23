@@ -18,6 +18,9 @@ Start from the topic or ticket in the invocation; ask for one only when there is
 Read the ticket, linked docs and the code involved. When the work turns out to have no
 open decision and none of the Full conditions above, say so and suggest `@build` instead.
 
+Name this session, keeping the key or topic its thread already uses:
+`~/.agents/bin/thread name "<KEY or topic>: spec"`.
+
 ## Step 2: Decision tree
 
 List the decisions in dependency order, one line each, with what each one blocks. Ask

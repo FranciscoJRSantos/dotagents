@@ -99,3 +99,6 @@ P=$(dirname "$(dirname "$DIR")"); S=$(basename "$DIR"); mkdir -p "$P/archive"
 [ -e "$P/archive/$S" ] && S="$S-$(date +%Y%m%d-%H%M%S)"
 mv "$DIR" "$P/archive/$S"
 ```
+
+Then close the thread's other sessions: run `~/.agents/bin/thread archive-others --dry-run`,
+show the list, and run it without `--dry-run` after a yes.

@@ -18,6 +18,7 @@ SOURCES = [
     "scripts",
     "skills",
     "agents",
+    "plugins",
     "bin",
     "config",
     "global",

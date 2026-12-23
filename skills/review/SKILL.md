@@ -37,6 +37,9 @@ criteria and approach from `board.md`, and `.agents/review.md` when the repo has
 **Colleague's MR (`!<N>`):** read it with `glab mr view <N>`, `glab mr diff <N>` and its
 existing discussions. Leave the user's working tree alone. Skip Steps 3 and 6.
 
+Name this session, keeping the key or topic its thread already uses:
+`~/.agents/bin/thread name "<KEY or topic>: review"`.
+
 ## Step 2: Start the reviewers
 
 Spawn them now, so they work while the user does. Give each `REPO`, `BASE`, `DIR` and the
