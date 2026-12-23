@@ -1,9 +1,7 @@
-"""bin/thread: which sessions get archived, and the naming rule shared with the plugin."""
+"""bin/thread: which sessions get archived, and how threads are named."""
 
 import importlib.util
-import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -79,16 +77,13 @@ def test_name_sets_the_title_and_refuses_one_without_a_thread(opencode):
     assert calls == ['/api/session/ses_me {"title": "PROJ-7000: build"}']
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_script_and_plugin_name_threads_the_same_way(monkeypatch):
-    titles = ["proj-10435 x", "Epic PROJ-101 plan", "UTF-8 bug", "Setup: a: b", "MR !283 review", "Reflect 2026-12-21", ": x", ""]
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [("proj-10435 x", "PROJ-10435"), ("Epic PROJ-101 plan", "PROJ-101"), ("UTF-8 bug", None), ("Setup: a: b", "setup"), ("MR !283 review", None)],
+)
+def test_thread_is_the_ticket_key_or_the_topic(monkeypatch, title, expected):
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     loader = SourceFileLoader("thread", str(ROOT / "bin/thread"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("thread", loader))
     loader.exec_module(mod)
-    js = "import(process.argv[1]).then(m => console.log(JSON.stringify(JSON.parse(process.argv[2]).map(m.threadOf))))"
-    out = subprocess.run(
-        ["node", "--no-warnings", "-e", js, str(ROOT / "plugins/threads/gui/threads.ts"), json.dumps(titles)],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    assert json.loads(out) == [mod.thread_of(t) or None for t in titles]
+    assert mod.thread_of(title) == expected

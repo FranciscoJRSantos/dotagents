@@ -9,7 +9,7 @@ A thread is every open session whose title carries the same ticket key or, witho
 the same words before the first ": ". archive-others archives the other sessions of this
 session's thread. archive-idle archives sessions with no user message for --hours.
 Running sessions, this one and subagents are never archived. Archived sessions can be
-restored in OpenCode. plugins/threads/gui/threads.ts applies the same naming rule.
+restored in OpenCode.
 
 Env overrides (tests): OPENCODE_DB, OPENCODE_BIN.
 """
